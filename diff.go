@@ -1,0 +1,129 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os/exec"
+	"path"
+	"strings"
+)
+
+// Files that are generated, vendored or binary: they add noise and tokens
+// but say nothing about what the developer actually changed.
+var defaultIgnore = []string{
+	// lock files
+	"package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml",
+	"bun.lockb", "bun.lock", "go.sum", "Cargo.lock", "poetry.lock", "Pipfile.lock",
+	"uv.lock", "composer.lock", "Gemfile.lock", "Podfile.lock", "pubspec.lock",
+	"mix.lock", "flake.lock", "packages.lock.json", "gradle.lockfile", "*.lock",
+	// build output / dependencies
+	"node_modules/", "dist/", "build/", "out/", ".next/", ".nuxt/", "coverage/",
+	"vendor/", "bin/", "obj/", "target/", "__pycache__/", ".turbo/", ".cache/",
+	// minified / generated
+	"*.min.js", "*.min.css", "*.map", "*.pb.go", "*_pb2.py", "*.g.dart",
+	"*.generated.*", "*_generated.*", "*.snap",
+	// binaries & media
+	"*.png", "*.jpg", "*.jpeg", "*.gif", "*.ico", "*.webp", "*.bmp", "*.pdf",
+	"*.woff", "*.woff2", "*.ttf", "*.otf", "*.eot", "*.mp3", "*.mp4", "*.wav",
+	"*.zip", "*.tar", "*.gz", "*.7z", "*.exe", "*.dll", "*.so", "*.dylib",
+	"*.jar", "*.class", "*.pyc", "*.wasm",
+	// OS junk
+	".DS_Store", "Thumbs.db",
+}
+
+// isIgnored reports whether a repo-relative path matches any pattern.
+// "dir/" matches that directory anywhere in the path; other patterns are
+// matched against the file's base name, or the full path if they contain "/".
+func isIgnored(file string, patterns []string) bool {
+	file = strings.ReplaceAll(file, "\\", "/")
+	base := path.Base(file)
+	for _, p := range patterns {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if strings.HasSuffix(p, "/") {
+			dir := strings.TrimSuffix(p, "/")
+			if strings.HasPrefix(file, dir+"/") || strings.Contains(file, "/"+dir+"/") {
+				return true
+			}
+			continue
+		}
+		target := base
+		if strings.Contains(p, "/") {
+			target = file
+		}
+		if ok, _ := path.Match(p, target); ok {
+			return true
+		}
+	}
+	return false
+}
+
+func git(args ...string) (string, error) {
+	cmd := exec.Command("git", args...)
+	var out, stderr bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		return "", fmt.Errorf("git %s: %s", strings.Join(args, " "), msg)
+	}
+	return out.String(), nil
+}
+
+type StagedDiff struct {
+	Included []string // files whose diff is sent
+	Skipped  []string // staged files filtered out
+	Diff     string
+}
+
+// maxDiffBytes caps what we send so a huge refactor doesn't blow up cost.
+const maxDiffBytes = 120_000
+
+func collectStagedDiff(extraIgnore []string) (*StagedDiff, error) {
+	if _, err := git("rev-parse", "--is-inside-work-tree"); err != nil {
+		return nil, errors.New("not inside a git repository")
+	}
+	names, err := git("-c", "core.quotepath=false", "diff", "--staged", "--name-only")
+	if err != nil {
+		return nil, err
+	}
+	patterns := append(append([]string{}, defaultIgnore...), extraIgnore...)
+
+	sd := &StagedDiff{}
+	for _, f := range strings.Split(strings.TrimSpace(names), "\n") {
+		f = strings.TrimSpace(f)
+		if f == "" {
+			continue
+		}
+		if isIgnored(f, patterns) {
+			sd.Skipped = append(sd.Skipped, f)
+		} else {
+			sd.Included = append(sd.Included, f)
+		}
+	}
+	if len(sd.Included) == 0 && len(sd.Skipped) == 0 {
+		return nil, errors.New("nothing staged (run `git add` first)")
+	}
+	if len(sd.Included) == 0 {
+		return sd, nil
+	}
+
+	args := []string{"-c", "core.quotepath=false", "diff", "--staged",
+		"--no-color", "--no-ext-diff", "--unified=3", "--"}
+	args = append(args, sd.Included...)
+	diff, err := git(args...)
+	if err != nil {
+		return nil, err
+	}
+	if len(diff) > maxDiffBytes {
+		diff = diff[:maxDiffBytes] + "\n\n[diff truncated: too large, summarize based on what is shown and the file list]\n"
+	}
+	sd.Diff = diff
+	return sd, nil
+}
