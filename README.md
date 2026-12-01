@@ -23,6 +23,14 @@ git add .
 sumit
 ```
 
+You can also skip `git add` and just run `sumit`. If nothing is staged, it lists your working-tree changes and asks:
+
+```
+Run `git add -A` and generate a commit message? [Y/n]:
+```
+
+Press `Y` or Enter to stage everything and continue, or `n` to cancel without staging anything. If the working tree is clean, it just says so and exits. This question is asked even with `-y`, so nothing (like a stray `.env`) gets staged without you seeing it.
+
 On first run it asks for your Anthropic API key and saves it to `%APPDATA%\sumit\config.json` (`~/.config/sumit/config.json` on Linux, `~/Library/Application Support/sumit/config.json` on macOS).
 
 | Command | What it does |
