@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -122,7 +123,15 @@ func run(args []string, yes, printOnly, verbose bool) error {
 		}
 	}
 
+	in := bufio.NewReader(os.Stdin)
+
 	sd, err := collectStagedDiff(cfg.Ignore)
+	if errors.Is(err, errNothingStaged) {
+		sd, err = offerStageAll(in, cfg.Ignore)
+		if sd == nil && err == nil {
+			return nil // user declined, or nothing to commit
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -139,7 +148,6 @@ func run(args []string, yes, printOnly, verbose bool) error {
 		return err
 	}
 
-	in := bufio.NewReader(os.Stdin)
 	for {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		if !printOnly {
@@ -161,16 +169,14 @@ func run(args []string, yes, printOnly, verbose bool) error {
 		}
 
 		fmt.Fprint(os.Stderr, "Commit? [Y]es / [r]egenerate / [e]dit / [n]o: ")
-		answer, _ := in.ReadString('\n')
-		switch strings.ToLower(strings.TrimSpace(answer)) {
+		switch strings.ToLower(readLine(in)) {
 		case "", "y", "yes":
 			return commit(msg)
 		case "r":
 			continue
 		case "e":
 			fmt.Fprint(os.Stderr, "Message: ")
-			edited, _ := in.ReadString('\n')
-			edited = strings.TrimSpace(edited)
+			edited := readLine(in)
 			if edited == "" {
 				edited = msg
 			}
@@ -180,6 +186,48 @@ func run(args []string, yes, printOnly, verbose bool) error {
 			return nil
 		}
 	}
+}
+
+// readLine reads one line of user input, trimmed. It also strips the
+// byte-order mark PowerShell adds when input is piped in.
+func readLine(in *bufio.Reader) string {
+	s, _ := in.ReadString('\n')
+	return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(s), "\uFEFF"))
+}
+
+// offerStageAll runs when nothing is staged: it shows the working-tree changes
+// and asks whether to `git add -A` them. Returns (nil, nil) if the user says no.
+func offerStageAll(in *bufio.Reader, extraIgnore []string) (*StagedDiff, error) {
+	changes, err := unstagedChanges()
+	if err != nil {
+		return nil, err
+	}
+	if len(changes) == 0 {
+		fmt.Fprintln(os.Stderr, "Nothing to commit: working tree is clean.")
+		return nil, nil
+	}
+
+	fmt.Fprintln(os.Stderr, "Nothing is staged. Changes in the working tree:")
+	const maxShown = 15
+	for i, c := range changes {
+		if i == maxShown {
+			fmt.Fprintf(os.Stderr, "  ... and %d more\n", len(changes)-maxShown)
+			break
+		}
+		fmt.Fprintln(os.Stderr, "  "+c)
+	}
+	fmt.Fprint(os.Stderr, "\nRun `git add -A` and generate a commit message? [Y/n]: ")
+	switch strings.ToLower(readLine(in)) {
+	case "", "y", "yes":
+	default:
+		fmt.Fprintln(os.Stderr, "Cancelled.")
+		return nil, nil
+	}
+
+	if _, err := git("add", "-A"); err != nil {
+		return nil, err
+	}
+	return collectStagedDiff(extraIgnore)
 }
 
 func commit(msg string) error {

@@ -82,6 +82,23 @@ type StagedDiff struct {
 	Diff     string
 }
 
+var errNothingStaged = errors.New("nothing staged")
+
+// unstagedChanges lists modified/untracked files as `git status --short` lines.
+func unstagedChanges() ([]string, error) {
+	out, err := git("-c", "core.quotepath=false", "status", "--porcelain", "--untracked-files=all")
+	if err != nil {
+		return nil, err
+	}
+	var lines []string
+	for _, l := range strings.Split(out, "\n") {
+		if strings.TrimSpace(l) != "" {
+			lines = append(lines, l)
+		}
+	}
+	return lines, nil
+}
+
 // maxDiffBytes caps what we send so a huge refactor doesn't blow up cost.
 const maxDiffBytes = 120_000
 
@@ -108,7 +125,7 @@ func collectStagedDiff(extraIgnore []string) (*StagedDiff, error) {
 		}
 	}
 	if len(sd.Included) == 0 && len(sd.Skipped) == 0 {
-		return nil, errors.New("nothing staged (run `git add` first)")
+		return nil, errNothingStaged
 	}
 	if len(sd.Included) == 0 {
 		return sd, nil
