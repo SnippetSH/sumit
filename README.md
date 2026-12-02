@@ -79,19 +79,20 @@ On first run (or whenever the selected provider has no key) it runs the `sumit k
 | Command | What it does |
 |---|---|
 | `sumit` | Generate, then `Y` commit / `r` regenerate / `e` edit / `n` cancel |
-| `sumit -y` | Generate and commit without asking |
-| `sumit -p` | Only print the message |
-| `sumit -v` | Show which files were sent and which were skipped, plus token usage (Claude) |
-| `sumit -e rs,py` | Only send the diff of files with these extensions; other staged files (`.toml`, `.md`, ...) are sent by name only. Combine with others, e.g. `sumit -v -e rs,py` |
+| `sumit -y` / `--yes` | Generate and commit without asking |
+| `sumit -p` / `--print` | Only print the message |
+| `sumit -v` / `--verbose` | Show which files were sent and which were skipped, plus token usage (Claude) |
+| `sumit -e rs,py` / `--ext` | Only send the diff of files with these extensions; other staged files (`.toml`, `.md`, ...) are sent by name only. Write the list with commas (`rs,py` or `rs, py`) |
 | `sumit key` | Choose a provider and set its API key (see below) |
 | `sumit model` | Show the current provider and model |
 | `sumit model <name>` | Change the model for the current provider |
 | `sumit effort` | Show the current effort |
 | `sumit effort m` | Set effort: `low`/`medium`/`high` (or `l`/`m`/`h`), `xhigh`, `max`. Default `low` |
 | `sumit config` | Print the config file path |
-| `sumit version` | Print the version |
+| `sumit version` / `--version` | Print the version |
+| `sumit -h` / `--help` | Show usage |
 
-Every setting is saved and used on later runs.
+Options can go before or after a command and combine freely: `sumit -v -e rs,py`, `sumit -e go -p`. Every setting is saved and used on later runs.
 
 ## Providers and keys
 

@@ -3,6 +3,7 @@ module sumit
 go 1.27.4
 
 require (
+	github.com/SnippetSH/ezarg v0.1.5
 	github.com/anthropics/anthropic-sdk-go/v2 v2.16.0
 	golang.org/x/term v0.48.0
 )

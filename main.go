@@ -3,13 +3,17 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/SnippetSH/ezarg"
 )
+
+// version is set at release build time with -ldflags "-X main.version=v1.2.3".
+var version = "dev"
 
 const usage = `sumit - generate a commit message from staged changes with AI
 
@@ -21,6 +25,10 @@ Usage:
   sumit -v         also show which files were sent / skipped, and token usage
   sumit -e rs,py   only send the diff of files with these extensions
                    (other staged files are listed by name only)
+  sumit -h         show this help
+
+Long forms: --yes, --print, --verbose, --ext, --help.
+Options can go anywhere, e.g. sumit -e go -v or sumit -v -e go.
   sumit key        choose a provider (Claude / OpenAI / OpenRouter) and set its key
   sumit model      show the current provider and model
   sumit model M    set the model for the current provider
@@ -30,24 +38,72 @@ Usage:
   sumit effort E   set effort: low/medium/high (or l/m/h), xhigh, max
                    (default: ` + defaultEffort + `)
   sumit config     show the config file path
+  sumit version    show the sumit version (also --version)
 
 Settings are saved and used for later runs.
 `
 
-func main() {
-	flag.Usage = func() { fmt.Fprint(os.Stderr, usage) }
-	yes := flag.Bool("y", false, "commit without confirmation")
-	printOnly := flag.Bool("p", false, "print the message only")
-	verbose := flag.Bool("v", false, "show included/skipped files")
-	extSpec := flag.String("e", "", "only send diffs of these extensions, e.g. rs,py")
-	flag.Parse()
+// options holds the parsed command line: flags plus the subcommand words.
+type options struct {
+	yes, printOnly, verbose, help, version bool
+	exts                                   []string
+	args                                   []string // subcommand and its arguments
+}
 
-	exts := parseExts(*extSpec)
-	if *extSpec != "" && len(exts) == 0 {
-		fmt.Fprintln(os.Stderr, "sumit: -e needs at least one extension, e.g. -e rs,py")
+// parseArgs reads argv (without the program name). Flags may come before or
+// after a subcommand: `sumit -v`, `sumit model opus -v`.
+func parseArgs(argv []string) (*options, error) {
+	p := ezarg.New()
+	p.AllowPositional()
+	p.Add("--yes", ezarg.Short("-y"), ezarg.Flag(), ezarg.Help("commit without asking"))
+	p.Add("--print", ezarg.Short("-p"), ezarg.Flag(), ezarg.Help("only print the message"))
+	p.Add("--verbose", ezarg.Short("-v"), ezarg.Flag(), ezarg.Help("show sent/skipped files and token usage"))
+	p.Add("--ext", ezarg.Short("-e"), ezarg.List(), ezarg.Arg("<ext,...>"), ezarg.Help("only send diffs of these extensions, e.g. -e rs,py"))
+	p.Add("--help", ezarg.Short("-h"), ezarg.Flag(), ezarg.Help("show help"))
+	p.Add("--version", ezarg.Short("-version"), ezarg.Flag(), ezarg.Help("show the version"))
+
+	a, err := p.Parse(argv)
+	if err != nil {
+		return nil, err
+	}
+	o := &options{args: a.Positional()}
+	// Flags always have a default, so Bool cannot fail here.
+	o.yes, _ = a.Bool("yes")
+	o.printOnly, _ = a.Bool("print")
+	o.verbose, _ = a.Bool("verbose")
+	o.help, _ = a.Bool("help")
+	o.version, _ = a.Bool("version")
+
+	ext, err := a.Strings("ext")
+	switch {
+	case errors.Is(err, ezarg.ErrNotSet):
+	case err != nil:
+		return nil, err
+	default:
+		// parseExts also splits on spaces, so `-e "rs py"` works too.
+		if o.exts = parseExts(strings.Join(ext, ",")); len(o.exts) == 0 {
+			return nil, errors.New("-e needs at least one extension, e.g. -e rs,py")
+		}
+	}
+	return o, nil
+}
+
+func main() {
+	o, err := parseArgs(os.Args[1:])
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "sumit: %v\nRun `sumit -h` for usage.\n", err)
 		os.Exit(2)
 	}
-	if err := run(flag.Args(), *yes, *printOnly, *verbose, exts); err != nil {
+	switch {
+	case o.help:
+		fmt.Fprint(os.Stderr, usage)
+		return
+	case o.version:
+		fmt.Println("sumit", version)
+		return
+	}
+
+	if err := run(o.args, o.yes, o.printOnly, o.verbose, o.exts); err != nil {
 		fmt.Fprintln(os.Stderr, "sumit:", err)
 		os.Exit(1)
 	}
@@ -177,6 +233,10 @@ func runCommand(cfg *Config, args []string) error {
 		fmt.Fprintf(os.Stderr, "Effort set to %s (saved, used from now on)\n", e)
 		return nil
 
+	case "version":
+		fmt.Println("sumit", version)
+		return nil
+
 	case "config":
 		p, err := configPath()
 		if err != nil {
@@ -185,7 +245,7 @@ func runCommand(cfg *Config, args []string) error {
 		fmt.Println(p)
 		return nil
 	}
-	flag.Usage()
+	fmt.Fprint(os.Stderr, usage)
 	return fmt.Errorf("unknown command %q", args[0])
 }
 

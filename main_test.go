@@ -1,0 +1,52 @@
+package main
+
+import (
+	"reflect"
+	"testing"
+)
+
+func TestParseArgs(t *testing.T) {
+	tests := []struct {
+		argv []string
+		want options
+	}{
+		{nil, options{}},
+		{[]string{"-y", "-v"}, options{yes: true, verbose: true}},
+		{[]string{"--print", "--verbose"}, options{printOnly: true, verbose: true}},
+		{[]string{"-e", "rs,py"}, options{exts: []string{".rs", ".py"}}},
+		{[]string{"-e", "rs, .PY", "-v"}, options{verbose: true, exts: []string{".rs", ".py"}}},
+		{[]string{"-e", "rs py"}, options{exts: []string{".rs", ".py"}}},
+		{[]string{"-e", "go", "version"}, options{exts: []string{".go"}, args: []string{"version"}}},
+		{[]string{"model", "opus", "4.8"}, options{args: []string{"model", "opus", "4.8"}}},
+		{[]string{"model", "opus", "-v"}, options{verbose: true, args: []string{"model", "opus"}}},
+		{[]string{"-h"}, options{help: true}},
+		{[]string{"--version"}, options{version: true}},
+		{[]string{"-version"}, options{version: true}},
+	}
+	for _, tt := range tests {
+		got, err := parseArgs(tt.argv)
+		if err != nil {
+			t.Errorf("parseArgs(%q) error: %v", tt.argv, err)
+			continue
+		}
+		if len(got.args) == 0 {
+			got.args = nil
+		}
+		if !reflect.DeepEqual(*got, tt.want) {
+			t.Errorf("parseArgs(%q) = %+v, want %+v", tt.argv, *got, tt.want)
+		}
+	}
+}
+
+func TestParseArgsErrors(t *testing.T) {
+	for _, argv := range [][]string{
+		{"-x"},              // unknown option
+		{"-e"},              // missing value
+		{"-e", "", "model"}, // empty value must not swallow the subcommand
+		{"-e", "."},         // no usable extension
+	} {
+		if o, err := parseArgs(argv); err == nil {
+			t.Errorf("parseArgs(%q): expected error, got %+v", argv, *o)
+		}
+	}
+}
