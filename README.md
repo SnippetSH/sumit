@@ -12,11 +12,52 @@ Works with **Claude** (default), **OpenAI**, or **OpenRouter**.
 
 ## Install
 
+Download the archive for your platform from [Releases](https://github.com/SnippetSH/sumit/releases/latest). No Go install needed.
+
+| Platform | File |
+|---|---|
+| Windows x64 | `sumit-<version>-windows-amd64.zip` |
+| Windows ARM64 | `sumit-<version>-windows-arm64.zip` |
+| Linux x64 | `sumit-<version>-linux-amd64.tar.gz` |
+| Linux ARM64 | `sumit-<version>-linux-arm64.tar.gz` |
+| macOS Intel | `sumit-<version>-darwin-amd64.tar.gz` |
+| macOS Apple Silicon | `sumit-<version>-darwin-arm64.tar.gz` |
+
+`checksums.txt` lists the SHA-256 of each file.
+
+**Windows:** unzip and put `sumit.exe` in a folder on your `PATH`.
+
+**Linux / macOS:**
+
+```sh
+tar -xzf sumit-*.tar.gz
+sudo mv sumit /usr/local/bin/
+```
+
+**macOS:** the binary is not signed by Apple, so if you downloaded it with a browser, macOS blocks it with an "unidentified developer" warning. Clear the quarantine flag once:
+
+```sh
+xattr -d com.apple.quarantine /usr/local/bin/sumit
+```
+
+Check it works with `sumit version`.
+
+### Build from source
+
 ```powershell
 go build -o sumit.exe .
 ```
 
 Put `sumit.exe` somewhere on your `PATH`, or run `go install .` (it lands in `%USERPROFILE%\go\bin`).
+
+### Publishing a release
+
+Push a tag starting with `v`; the [release workflow](.github/workflows/release.yml) builds all six platforms and creates the GitHub Release:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
 
 ## Usage
 
@@ -48,6 +89,7 @@ On first run (or whenever the selected provider has no key) it runs the `sumit k
 | `sumit effort` | Show the current effort |
 | `sumit effort m` | Set effort: `low`/`medium`/`high` (or `l`/`m`/`h`), `xhigh`, `max`. Default `low` |
 | `sumit config` | Print the config file path |
+| `sumit version` | Print the version |
 
 Every setting is saved and used on later runs.
 
