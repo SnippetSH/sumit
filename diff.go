@@ -32,6 +32,46 @@ var defaultIgnore = []string{
 	".DS_Store", "Thumbs.db",
 }
 
+// Files that usually hold secrets. They are never sent to the AI, and sumit
+// asks before committing them (or refuses when it cannot ask).
+var defaultSensitive = []string{
+	// environment files
+	".env", ".env.*",
+	// private keys & certificates
+	"*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore",
+	"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519",
+	// credentials
+	"credentials.json", "service-account*.json", ".netrc", "_netrc",
+	".npmrc", ".pypirc", "*.tfvars",
+}
+
+// Templates that match the patterns above but hold no real secrets.
+var safeEnvNames = []string{
+	".env.example", ".env.sample", ".env.template", ".env.dist", ".env.defaults",
+}
+
+// isSensitive reports whether file looks like it holds secrets.
+func isSensitive(file string, extra []string) bool {
+	base := path.Base(strings.ReplaceAll(file, "\\", "/"))
+	for _, s := range safeEnvNames {
+		if strings.EqualFold(base, s) {
+			return false
+		}
+	}
+	return isIgnored(file, defaultSensitive) || isIgnored(file, extra)
+}
+
+// sensitiveOf returns the files in list that look like they hold secrets.
+func sensitiveOf(files, extra []string) []string {
+	var out []string
+	for _, f := range files {
+		if isSensitive(f, extra) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // isIgnored reports whether a repo-relative path matches any pattern.
 // "dir/" matches that directory anywhere in the path; other patterns are
 // matched against the file's base name, or the full path if they contain "/".
@@ -100,12 +140,61 @@ func git(args ...string) (string, error) {
 }
 
 type StagedDiff struct {
-	Included []string // files whose diff is sent
-	Skipped  []string // staged files filtered out
-	Diff     string
+	Included  []string // files whose diff is sent
+	Skipped   []string // staged files filtered out (sent by name only)
+	Sensitive []string // staged files that look like secrets (also in Skipped)
+	Diff      string
+
+	// SensitiveOK is set once the user agreed to commit Sensitive files,
+	// so they are not asked twice.
+	SensitiveOK bool
 }
 
 var errNothingStaged = errors.New("nothing staged")
+
+// splitNUL splits `git ... -z` output into names.
+func splitNUL(out string) []string {
+	var names []string
+	for _, n := range strings.Split(out, "\x00") {
+		if n != "" {
+			names = append(names, n)
+		}
+	}
+	return names
+}
+
+// filesToStage lists the files `git add -A` would add or modify in the index:
+// untracked files not covered by .gitignore, plus modified tracked files.
+// Deletions are left out: removing a secret file from the repo is fine.
+func filesToStage() ([]string, error) {
+	untracked, err := git("ls-files", "-z", "--full-name", "--others", "--exclude-standard", ":/")
+	if err != nil {
+		return nil, err
+	}
+	modified, err := git("diff", "-z", "--name-only", "--diff-filter=d")
+	if err != nil {
+		return nil, err
+	}
+	return append(splitNUL(untracked), splitNUL(modified)...), nil
+}
+
+// unstage removes files (repo-root relative) from the index, keeping the
+// working-tree copies. Works on a branch with no commits yet, too.
+func unstage(files []string) error {
+	_, err := git(append([]string{"reset", "-q", "--"}, topPathspecs(files)...)...)
+	return err
+}
+
+// topPathspecs turns repo-root-relative paths (as `git diff --name-only`
+// prints them) into pathspecs that mean the same file from any subdirectory.
+// Plain paths would be read relative to the current directory instead.
+func topPathspecs(files []string) []string {
+	specs := make([]string, len(files))
+	for i, f := range files {
+		specs[i] = ":(top,literal)" + f // literal: no glob in names like "a[1].go"
+	}
+	return specs
+}
 
 // unstagedChanges lists modified/untracked files as `git status --short` lines.
 func unstagedChanges() ([]string, error) {
@@ -127,7 +216,7 @@ const maxDiffBytes = 120_000
 
 // collectStagedDiff gathers the staged diff. If onlyExts is non-empty, only
 // files with those extensions have their diff sent; the rest are listed as skipped.
-func collectStagedDiff(extraIgnore, onlyExts []string) (*StagedDiff, error) {
+func collectStagedDiff(extraIgnore, extraSensitive, onlyExts []string) (*StagedDiff, error) {
 	if _, err := git("rev-parse", "--is-inside-work-tree"); err != nil {
 		return nil, errors.New("not inside a git repository")
 	}
@@ -143,7 +232,11 @@ func collectStagedDiff(extraIgnore, onlyExts []string) (*StagedDiff, error) {
 		if f == "" {
 			continue
 		}
-		if isIgnored(f, patterns) || (len(onlyExts) > 0 && !hasExt(f, onlyExts)) {
+		if isSensitive(f, extraSensitive) {
+			// never send secrets to the AI, whatever the user decides later
+			sd.Sensitive = append(sd.Sensitive, f)
+			sd.Skipped = append(sd.Skipped, f)
+		} else if isIgnored(f, patterns) || (len(onlyExts) > 0 && !hasExt(f, onlyExts)) {
 			sd.Skipped = append(sd.Skipped, f)
 		} else {
 			sd.Included = append(sd.Included, f)
@@ -158,7 +251,7 @@ func collectStagedDiff(extraIgnore, onlyExts []string) (*StagedDiff, error) {
 
 	args := []string{"-c", "core.quotepath=false", "diff", "--staged",
 		"--no-color", "--no-ext-diff", "--unified=3", "--"}
-	args = append(args, sd.Included...)
+	args = append(args, topPathspecs(sd.Included)...)
 	diff, err := git(args...)
 	if err != nil {
 		return nil, err

@@ -37,12 +37,12 @@ func buildUserPrompt(sd *StagedDiff) string {
 	var b strings.Builder
 	b.WriteString("Changed files:\n")
 	for _, f := range sd.Included {
-		b.WriteString("- " + f + "\n")
+		_, _ = b.WriteString("- " + f + "\n")
 	}
 	if len(sd.Skipped) > 0 {
 		b.WriteString("\nAlso changed (content omitted: generated/lock/binary or filtered out; mention only if they are the whole change):\n")
 		for _, f := range sd.Skipped {
-			b.WriteString("- " + f + "\n")
+			_, _ = b.WriteString("- " + f + "\n")
 		}
 	}
 	if sd.Diff != "" {

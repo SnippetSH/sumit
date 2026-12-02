@@ -48,15 +48,24 @@ Then move `sumit-windows-amd64\sumit.exe` to a folder on your `PATH`.
 xattr -d com.apple.quarantine /usr/local/bin/sumit
 ```
 
-Check it works with `sumit version`.
+Check it works with 
+```sh
+sumit version
+```
 
-### Build from source
+## Build from source
 
-```powershell
+```sh
 go build -o sumit.exe .
 ```
 
-Put `sumit.exe` somewhere on your `PATH`, or run `go install .` (it lands in `%USERPROFILE%\go\bin`).
+Put `sumit.exe` somewhere on your `PATH`, 
+or
+
+```sh
+go install .
+``` 
+(it lands in `%USERPROFILE%\go\bin`).
 
 ## Usage
 
@@ -71,7 +80,18 @@ You can also skip `git add` and just run `sumit`. If nothing is staged, it lists
 Run `git add -A` and generate a commit message? [Y/n]:
 ```
 
-Press `Y` or Enter to stage everything and continue, or `n` to cancel without staging anything. If the working tree is clean, it just says so and exits. This question is asked even with `-y`, so nothing (like a stray `.env`) gets staged without you seeing it.
+Press `Y` or Enter to stage everything and continue, or `n` to cancel without staging anything. If the working tree is clean, it just says so and exits. This question is asked even with `-y`.
+
+### Files that may hold secrets
+
+Files like `.env`, `.env.local`, `*.pem`, `*.key`, `id_rsa`, `credentials.json`, `service-account*.json`, `.npmrc` or `*.tfvars` get extra care (templates like `.env.example` are fine):
+
+- Their content is never sent to the AI, only their name.
+- Before `git add -A`, sumit lists them and asks `Include the files above that may hold secrets? [y/N]`. Enter or `n` stages everything else and leaves them out.
+- If you staged them yourself, sumit asks `Keep them in the commit? [y/N]`. Enter or `n` unstages them; your files are not touched.
+- When it cannot ask (with `-y`, or when input is closed as in a script or git hook), sumit stops without staging or committing anything.
+
+Add your own patterns with `sensitive` in the config.
 
 On first run (or whenever the selected provider has no key) it runs the `sumit key` flow below. Settings are saved to `%APPDATA%\sumit\config.json` (`~/.config/sumit/config.json` on Linux, `~/Library/Application Support/sumit/config.json` on macOS).
 
@@ -129,7 +149,7 @@ warning: opus 4.8 is not supported; saved as claude-opus-5-5 (version 5.5)
 
 Just `claude` picks `sonnet`, and just `gpt` picks `sol`. Full IDs like `claude-sonnet-5-5` or `gpt-6.2-sol` work too. Any other name is rejected. `sumit model` with no name shows the current model and the available names.
 
-Each provider remembers its own model. If a saved model drops out of the supported list, sumit says so and uses the provider default. Effort is shared: on OpenAI and OpenRouter, `xhigh` and `max` are sent as `high`, and models that don't support reasoning effort just ignore it.
+Each provider remembers its own model. If a saved model drops out of the supported list, sumit says so and uses the provider default. Effort is shared: on OpenRouter, `xhigh` and `max` are sent as `high`, and models that don't support reasoning effort just ignore it.
 
 ## Config
 
@@ -139,11 +159,12 @@ Each provider remembers its own model. If a saved model drops out of the support
   "keys": { "claude": "sk-ant-...", "openai": "sk-..." },
   "models": { "claude": "claude-opus-5-5", "openai": "gpt-6.1-terra" },
   "effort": "low",
-  "ignore": ["*.svg", "docs/generated/", "migrations/*.sql"]
+  "ignore": ["*.svg", "docs/generated/", "migrations/*.sql"],
+  "sensitive": ["secrets/", "*.secret"]
 }
 ```
 
-`ignore` adds to the built-in list in [diff.go](diff.go). A pattern ending in `/` excludes that directory anywhere in the tree; a pattern containing `/` matches the full path; anything else matches the file name.
+`ignore` and `sensitive` add to the built-in lists in [diff.go](diff.go). A pattern ending in `/` excludes that directory anywhere in the tree; a pattern containing `/` matches the full path; anything else matches the file name.
 
 With Claude, the system prompt and diff are sent with prompt caching, so pressing `r` (regenerate) within 5 minutes reads them from cache at a fraction of the normal input price (1/20 on Sonnet 5.5 and Opus 5.5). The first request costs about 25% more on input to write the cache, so it pays off once you regenerate at least once. Very small diffs fall under the model's minimum cacheable size and are just sent normally. `sumit -v` shows `cache write` / `cache read` token counts so you can see it working.
 

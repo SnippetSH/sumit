@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/SnippetSH/ezarg"
 )
 
-// version is set at release build time with -ldflags "-X main.version=v1.2.3".
 var version = "dev"
 
 const usage = `sumit - generate a commit message from staged changes with AI
@@ -119,15 +119,18 @@ func run(args []string, yes, printOnly, verbose bool, exts []string) error {
 		return runCommand(cfg, args)
 	}
 
-	sd, err := collectStagedDiff(cfg.Ignore, exts)
+	sd, err := collectStagedDiff(cfg.Ignore, cfg.Sensitive, exts)
 	if errors.Is(err, errNothingStaged) {
-		sd, err = offerStageAll(cfg.Ignore, exts)
-		if sd == nil && err == nil {
-			return nil // user declined, or nothing to commit
-		}
+		sd, err = offerStageAll(cfg, exts, yes)
+	}
+	if err == nil && sd != nil {
+		sd, err = confirmStagedSensitive(cfg, sd, exts, yes)
 	}
 	if err != nil {
 		return err
+	}
+	if sd == nil {
+		return nil // user declined, or nothing to commit
 	}
 	showUsage = verbose
 	if verbose {
@@ -135,7 +138,11 @@ func run(args []string, yes, printOnly, verbose bool, exts []string) error {
 			fmt.Fprintln(os.Stderr, "  + "+f)
 		}
 		for _, f := range sd.Skipped {
-			fmt.Fprintln(os.Stderr, "  - "+f+" (skipped)")
+			note := "skipped"
+			if slices.Contains(sd.Sensitive, f) {
+				note = "may hold secrets, content not sent"
+			}
+			fmt.Fprintln(os.Stderr, "  - "+f+" ("+note+")")
 		}
 	}
 
@@ -251,7 +258,12 @@ func runCommand(cfg *Config, args []string) error {
 
 // offerStageAll runs when nothing is staged: it shows the working-tree changes
 // and asks whether to `git add -A` them. Returns (nil, nil) if the user says no.
-func offerStageAll(extraIgnore, exts []string) (*StagedDiff, error) {
+//
+// If any of those files look like secrets (.env, keys, ...), it also asks
+// whether to include them, defaulting to no, and leaves them out on no. When
+// it cannot ask (-y, or stdin is closed as in a hook or script), it stops
+// without staging anything. With no such files, a closed stdin counts as yes.
+func offerStageAll(cfg *Config, exts []string, yes bool) (*StagedDiff, error) {
 	changes, err := unstagedChanges()
 	if err != nil {
 		return nil, err
@@ -260,6 +272,11 @@ func offerStageAll(extraIgnore, exts []string) (*StagedDiff, error) {
 		fmt.Fprintln(os.Stderr, "Nothing to commit: working tree is clean.")
 		return nil, nil
 	}
+	toStage, err := filesToStage()
+	if err != nil {
+		return nil, err
+	}
+	secrets := sensitiveOf(toStage, cfg.Sensitive)
 
 	fmt.Fprintln(os.Stderr, "Nothing is staged. Changes in the working tree:")
 	const maxShown = 15
@@ -270,18 +287,98 @@ func offerStageAll(extraIgnore, exts []string) (*StagedDiff, error) {
 		}
 		fmt.Fprintln(os.Stderr, "  "+c)
 	}
+	if len(secrets) > 0 {
+		printSensitive(secrets)
+		if yes {
+			return nil, errors.New("not staging: files that may hold secrets were found and -y cannot ask about them; stage files yourself or run without -y")
+		}
+	}
+
 	fmt.Fprint(os.Stderr, "\nRun `git add -A` and generate a commit message? [Y/n]: ")
-	switch strings.ToLower(readLine()) {
+	ans, ok := readAnswer()
+	if !ok && len(secrets) > 0 {
+		return nil, errors.New("not staging: files that may hold secrets were found and there is no one to ask (stdin is closed)")
+	}
+	switch strings.ToLower(ans) {
 	case "", "y", "yes":
 	default:
 		fmt.Fprintln(os.Stderr, "Cancelled.")
 		return nil, nil
 	}
 
+	include := false
+	if len(secrets) > 0 {
+		fmt.Fprint(os.Stderr, "Include the files above that may hold secrets? [y/N]: ")
+		ans, ok := readAnswer()
+		if !ok {
+			return nil, errors.New("not staging: no answer about files that may hold secrets (stdin is closed)")
+		}
+		include = ans == "y" || strings.EqualFold(ans, "yes")
+	}
+
 	if _, err := git("add", "-A"); err != nil {
 		return nil, err
 	}
-	return collectStagedDiff(extraIgnore, exts)
+	if len(secrets) > 0 && !include {
+		if err := unstage(secrets); err != nil {
+			return nil, err
+		}
+		fmt.Fprintln(os.Stderr, "Staged everything except:")
+		for _, f := range secrets {
+			fmt.Fprintln(os.Stderr, "  "+f)
+		}
+	}
+
+	sd, err := collectStagedDiff(cfg.Ignore, cfg.Sensitive, exts)
+	if errors.Is(err, errNothingStaged) {
+		fmt.Fprintln(os.Stderr, "Nothing left to commit.")
+		return nil, nil
+	}
+	if sd != nil && include {
+		sd.SensitiveOK = true
+	}
+	return sd, err
+}
+
+// confirmStagedSensitive runs when secret-looking files are already staged
+// (the user ran git add themselves). It asks whether to keep them in the
+// commit, defaulting to no, and unstages them on no. When it cannot ask it
+// stops. Returns nil sd if nothing is left to commit.
+func confirmStagedSensitive(cfg *Config, sd *StagedDiff, exts []string, yes bool) (*StagedDiff, error) {
+	if len(sd.Sensitive) == 0 || sd.SensitiveOK {
+		return sd, nil
+	}
+	printSensitive(sd.Sensitive)
+	if yes {
+		return nil, errors.New("not committing: staged files may hold secrets and -y cannot ask about them; unstage them or run without -y")
+	}
+	fmt.Fprint(os.Stderr, "Keep them in the commit? [y/N]: ")
+	ans, ok := readAnswer()
+	if !ok {
+		return nil, errors.New("not committing: staged files may hold secrets and there is no one to ask (stdin is closed)")
+	}
+	if ans == "y" || strings.EqualFold(ans, "yes") {
+		sd.SensitiveOK = true
+		return sd, nil
+	}
+
+	if err := unstage(sd.Sensitive); err != nil {
+		return nil, err
+	}
+	fmt.Fprintln(os.Stderr, "Unstaged them (your files are untouched).")
+	sd, err := collectStagedDiff(cfg.Ignore, cfg.Sensitive, exts)
+	if errors.Is(err, errNothingStaged) {
+		fmt.Fprintln(os.Stderr, "Nothing left to commit.")
+		return nil, nil
+	}
+	return sd, err
+}
+
+func printSensitive(files []string) {
+	fmt.Fprintln(os.Stderr, "\nWarning: these files may hold secrets (their content is never sent to the AI):")
+	for _, f := range files {
+		fmt.Fprintln(os.Stderr, "  ! "+f)
+	}
 }
 
 func commit(msg string) error {

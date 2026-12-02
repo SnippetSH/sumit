@@ -22,8 +22,18 @@ var bom = string(rune(0xFEFF))
 
 // readLine reads one line of user input, trimmed.
 func readLine() string {
-	s, _ := stdin.ReadString('\n')
-	return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(s), bom))
+	s, _ := readAnswer()
+	return s
+}
+
+// readAnswer is readLine that also reports whether anyone answered: ok is
+// false when stdin ended before any input (a hook, a script, </dev/null).
+func readAnswer() (answer string, ok bool) {
+	s, err := stdin.ReadString('\n')
+	if err != nil && s == "" {
+		return "", false
+	}
+	return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(s), bom)), true
 }
 
 // resolveEffort accepts low/medium/high (or l/m/h), plus xhigh/max.
@@ -50,6 +60,8 @@ type Config struct {
 	Effort   string            `json:"effort,omitempty"`
 	// Extra glob patterns to exclude from the diff, on top of the built-in list.
 	Ignore []string `json:"ignore,omitempty"`
+	// Extra glob patterns for secret-looking files, on top of the built-in list.
+	Sensitive []string `json:"sensitive,omitempty"`
 
 	// Old single-provider fields, migrated into Keys/Models on load.
 	LegacyAPIKey string `json:"api_key,omitempty"`
