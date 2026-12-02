@@ -8,7 +8,25 @@ permissions:
   contents: write # needed to create the release and upload assets
 
 jobs:
-  release:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test ./...
+
+  build:
+    strategy:
+      matrix:
+        include:
+          - { goos: windows, goarch: amd64 }
+          - { goos: windows, goarch: arm64 }
+          - { goos: linux, goarch: amd64 }
+          - { goos: linux, goarch: arm64 }
+          - { goos: darwin, goarch: amd64 }
+          - { goos: darwin, goarch: arm64 }
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -16,45 +34,70 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: false # setup-go's cache key ignores GOOS/GOARCH; cached per target below
 
-      - name: Test
-        run: go test ./...
+      # Same key as the build job in ci.yml. Caches saved by tag runs can't be
+      # reused by the next tag, but caches from master (written by ci.yml) can.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-build-${{ matrix.goos }}-${{ matrix.goarch }}-${{ hashFiles('go.sum') }}
+          restore-keys: go-build-${{ matrix.goos }}-${{ matrix.goarch }}-
 
       - name: Build and package
         env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
           VERSION: ${{ github.ref_name }}
           CGO_ENABLED: "0"
         run: |
           set -euo pipefail
-          mkdir -p dist
-          for target in windows/amd64 windows/arm64 linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
-            os="${target%/*}"
-            arch="${target#*/}"
-            # no version in the name, so releases/latest/download/<name> always works
-            name="sumit-${os}-${arch}"
-            bin="sumit"
-            [ "$os" = windows ] && bin="sumit.exe"
+          # no version in the name, so releases/latest/download/<name> always works
+          name="sumit-${GOOS}-${GOARCH}"
+          bin="sumit"
+          [ "$GOOS" = windows ] && bin="sumit.exe"
 
-            mkdir -p "build/$name"
-            GOOS="$os" GOARCH="$arch" go build -trimpath \
-              -ldflags "-s -w -X main.version=${VERSION}" \
-              -o "build/$name/$bin" .
-            cp README.md LICENSE "build/$name/"
+          mkdir -p "build/$name" dist
+          # keep these flags in sync with ci.yml so the build cache matches
+          go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o "build/$name/$bin" .
+          cp README.md LICENSE "build/$name/"
 
-            # zip for Windows, tar.gz elsewhere (tar keeps the executable bit).
-            # Files sit inside a $name/ folder so extracting never overwrites
-            # anything in the current directory.
-            if [ "$os" = windows ]; then
-              (cd build && zip -qr "../dist/$name.zip" "$name")
-            else
-              tar -czf "dist/$name.tar.gz" -C build "$name"
-            fi
-          done
-          (cd dist && sha256sum * > checksums.txt)
+          # zip for Windows, tar.gz elsewhere (tar keeps the executable bit).
+          # Files sit inside a $name/ folder so extracting never overwrites
+          # anything in the current directory.
+          if [ "$GOOS" = windows ]; then
+            (cd build && zip -qr "../dist/$name.zip" "$name")
+          else
+            tar -czf "dist/$name.tar.gz" -C build "$name"
+          fi
           ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/*
+          retention-days: 1
+
+  release:
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum * > checksums.txt
+          ls -l
 
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ github.ref_name }}
-        run: gh release create "$VERSION" dist/* --title "$VERSION" --generate-notes
+        run: gh release create "$VERSION" dist/* --repo "${{ github.repository }}" --title "$VERSION" --generate-notes
