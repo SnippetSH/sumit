@@ -151,3 +151,7 @@ Configs from older versions (`api_key` / `model`) are migrated to the Claude ent
 With Claude, the system prompt and diff are sent with prompt caching, so pressing `r` (regenerate) within 5 minutes reads them from cache at a fraction of the normal input price (1/20 on Sonnet 5.5 and Opus 5.5). The first request costs about 25% more on input to write the cache, so it pays off once you regenerate at least once. Very small diffs fall under the model's minimum cacheable size and are just sent normally. `sumit -v` shows `cache write` / `cache read` token counts so you can see it working.
 
 Skipped files are still listed by name to the model (without content), so a commit that only bumps a lock file still gets a sensible message. Diffs larger than ~120 KB are cut off with a note to the model.
+
+## License
+
+[MIT](LICENSE)

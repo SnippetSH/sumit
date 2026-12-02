@@ -38,7 +38,7 @@ jobs:
             GOOS="$os" GOARCH="$arch" go build -trimpath \
               -ldflags "-s -w -X main.version=${VERSION}" \
               -o "build/$name/$bin" .
-            cp README.md "build/$name/"
+            cp README.md LICENSE "build/$name/"
 
             # zip for Windows, tar.gz elsewhere (tar keeps the executable bit)
             if [ "$os" = windows ]; then
