@@ -16,25 +16,33 @@ Download the archive for your platform from [Releases](https://github.com/Snippe
 
 | Platform | File |
 |---|---|
-| Windows x64 | `sumit-<version>-windows-amd64.zip` |
-| Windows ARM64 | `sumit-<version>-windows-arm64.zip` |
-| Linux x64 | `sumit-<version>-linux-amd64.tar.gz` |
-| Linux ARM64 | `sumit-<version>-linux-arm64.tar.gz` |
-| macOS Intel | `sumit-<version>-darwin-amd64.tar.gz` |
-| macOS Apple Silicon | `sumit-<version>-darwin-arm64.tar.gz` |
+| Windows x64 | `sumit-windows-amd64.zip` |
+| Windows ARM64 | `sumit-windows-arm64.zip` |
+| Linux x64 | `sumit-linux-amd64.tar.gz` |
+| Linux ARM64 | `sumit-linux-arm64.tar.gz` |
+| macOS Intel | `sumit-darwin-amd64.tar.gz` |
+| macOS Apple Silicon | `sumit-darwin-arm64.tar.gz` |
 
-`checksums.txt` lists the SHA-256 of each file.
+Each archive holds a folder of the same name with the binary, `README.md` and `LICENSE`. `checksums.txt` lists the SHA-256 of each archive. The URLs below always point to the latest release.
 
-**Windows:** unzip and put `sumit.exe` in a folder on your `PATH`.
-
-**Linux / macOS:**
+**macOS / Linux** (replace `darwin-arm64` with your platform from the table):
 
 ```sh
-tar -xzf sumit-*.tar.gz
-sudo mv sumit /usr/local/bin/
+curl -LO https://github.com/SnippetSH/sumit/releases/latest/download/sumit-darwin-arm64.tar.gz
+tar -xzf sumit-darwin-arm64.tar.gz
+sudo mv sumit-darwin-arm64/sumit /usr/local/bin/
 ```
 
-**macOS:** the binary is not signed by Apple, so if you downloaded it with a browser, macOS blocks it with an "unidentified developer" warning. Clear the quarantine flag once:
+**Windows** (PowerShell; use `windows-arm64` on ARM):
+
+```powershell
+Invoke-WebRequest https://github.com/SnippetSH/sumit/releases/latest/download/sumit-windows-amd64.zip -OutFile sumit.zip
+Expand-Archive sumit.zip -DestinationPath .
+```
+
+Then move `sumit-windows-amd64\sumit.exe` to a folder on your `PATH`.
+
+**macOS warning:** the binary is not signed by Apple. Downloading with `curl` as above avoids any warning. If you downloaded the archive with a browser and opened it in Finder, macOS may block `sumit` as from an "unidentified developer"; clear the quarantine flag once:
 
 ```sh
 xattr -d com.apple.quarantine /usr/local/bin/sumit
@@ -55,8 +63,8 @@ Put `sumit.exe` somewhere on your `PATH`, or run `go install .` (it lands in `%U
 Push a tag starting with `v`; the [release workflow](.github/workflows/release.yml) builds all six platforms and creates the GitHub Release:
 
 ```sh
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.1.1
+git push origin v0.1.1
 ```
 
 ## Usage
