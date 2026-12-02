@@ -38,6 +38,9 @@ Options can go anywhere, e.g. sumit -e go -v or sumit -v -e go.
   sumit effort E   set effort: low/medium/high (or l/m/h), xhigh, max
                    (default: ` + defaultEffort + `)
   sumit config     show the config file path
+  sumit install    copy sumit to your user bin folder and put it on PATH
+                   (Windows: %LOCALAPPDATA%\Programs\sumit, others: ~/.local/bin)
+  sumit uninstall  remove that copy and the PATH entry
   sumit version    show the sumit version (also --version)
 
 Settings are saved and used for later runs.
@@ -243,6 +246,12 @@ func runCommand(cfg *Config, args []string) error {
 	case "version":
 		fmt.Println("sumit", version)
 		return nil
+
+	case "install":
+		return runInstall()
+
+	case "uninstall":
+		return runUninstall()
 
 	case "config":
 		p, err := configPath()

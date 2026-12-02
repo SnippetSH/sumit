@@ -30,7 +30,7 @@ Each archive holds a folder of the same name with the binary, `README.md` and `L
 ```sh
 curl -LO https://github.com/SnippetSH/sumit/releases/latest/download/sumit-darwin-arm64.tar.gz
 tar -xzf sumit-darwin-arm64.tar.gz
-sudo mv sumit-darwin-arm64/sumit /usr/local/bin/
+./sumit-darwin-arm64/sumit install
 ```
 
 **Windows** (PowerShell; use `windows-arm64` on ARM):
@@ -38,14 +38,22 @@ sudo mv sumit-darwin-arm64/sumit /usr/local/bin/
 ```powershell
 Invoke-WebRequest https://github.com/SnippetSH/sumit/releases/latest/download/sumit-windows-amd64.zip -OutFile sumit.zip
 Expand-Archive sumit.zip -DestinationPath .
+.\sumit-windows-amd64\sumit.exe install
 ```
 
-Then move `sumit-windows-amd64\sumit.exe` to a folder on your `PATH`.
+`sumit install` copies sumit to your own bin folder and asks before putting it on `PATH`. No `sudo` or admin rights needed:
+
+| OS | Copied to | PATH |
+|---|---|---|
+| Windows | `%LOCALAPPDATA%\Programs\sumit\sumit.exe` | Added to your user `PATH` |
+| macOS / Linux | `~/.local/bin/sumit` | If missing, one line is added to `~/.zshrc`, `~/.bashrc` (`~/.bash_profile` on macOS) or fish's `config.fish` |
+
+Open a new terminal afterwards. Running a newer version's `sumit install` updates the copy. `sumit uninstall` removes the copy and the `PATH` entry (your settings file is kept). The downloaded archive and folder can be deleted after installing.
 
 **macOS warning:** the binary is not signed by Apple. Downloading with `curl` as above avoids any warning. If you downloaded the archive with a browser and opened it in Finder, macOS may block `sumit` as from an "unidentified developer"; clear the quarantine flag once:
 
 ```sh
-xattr -d com.apple.quarantine /usr/local/bin/sumit
+xattr -d com.apple.quarantine sumit-darwin-arm64/sumit
 ```
 
 Check it works with 
@@ -108,6 +116,8 @@ On first run (or whenever the selected provider has no key) it runs the `sumit k
 | `sumit effort` | Show the current effort |
 | `sumit effort m` | Set effort: `low`/`medium`/`high` (or `l`/`m`/`h`), `xhigh`, `max`. Default `low` |
 | `sumit config` | Print the config file path |
+| `sumit install` | Copy sumit to your user bin folder and put it on `PATH` (see Install) |
+| `sumit uninstall` | Remove that copy and the `PATH` entry |
 | `sumit version` / `--version` | Print the version |
 | `sumit -h` / `--help` | Show usage |
 
