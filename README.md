@@ -94,7 +94,7 @@ Each provider remembers its own model. If a saved model drops out of the support
 {
   "provider": "claude",
   "keys": { "claude": "sk-ant-...", "openai": "sk-..." },
-  "models": { "claude": "claude-opus-5-5", "openai": "gpt-5-mini" },
+  "models": { "claude": "claude-opus-5-5", "openai": "gpt-6.1-terra" },
   "effort": "low",
   "ignore": ["*.svg", "docs/generated/", "migrations/*.sql"]
 }
