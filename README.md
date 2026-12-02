@@ -58,15 +58,6 @@ go build -o sumit.exe .
 
 Put `sumit.exe` somewhere on your `PATH`, or run `go install .` (it lands in `%USERPROFILE%\go\bin`).
 
-### Publishing a release
-
-Push a tag starting with `v`; the [release workflow](.github/workflows/release.yml) builds all six platforms and creates the GitHub Release:
-
-```sh
-git tag v0.1.1
-git push origin v0.1.1
-```
-
 ## Usage
 
 ```powershell
@@ -151,8 +142,6 @@ Each provider remembers its own model. If a saved model drops out of the support
   "ignore": ["*.svg", "docs/generated/", "migrations/*.sql"]
 }
 ```
-
-Configs from older versions (`api_key` / `model`) are migrated to the Claude entry automatically.
 
 `ignore` adds to the built-in list in [diff.go](diff.go). A pattern ending in `/` excludes that directory anywhere in the tree; a pattern containing `/` matches the full path; anything else matches the file name.
 
