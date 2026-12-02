@@ -40,7 +40,7 @@ On first run (or whenever the selected provider has no key) it runs the `sumit k
 | `sumit` | Generate, then `Y` commit / `r` regenerate / `e` edit / `n` cancel |
 | `sumit -y` | Generate and commit without asking |
 | `sumit -p` | Only print the message |
-| `sumit -v` | Show which files were sent and which were skipped |
+| `sumit -v` | Show which files were sent and which were skipped, plus token usage (Claude) |
 | `sumit key` | Choose a provider and set its API key (see below) |
 | `sumit model` | Show the current provider and model |
 | `sumit model <name>` | Change the model for the current provider |
@@ -68,8 +68,8 @@ OpenAI (ChatGPT) API key (sk-...):
 
 | Provider | Supported models (first is default) |
 |---|---|
-| Claude | `claude-opus-5-5`, `claude-fable-5-2`, `claude-sonnet-5-5`, `claude-haiku-5-5` |
-| OpenAI | `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-6-luna` |
+| Claude | `claude-sonnet-5-5`, `claude-opus-5-5`, `claude-fable-5-2`, `claude-haiku-5-5` |
+| OpenAI | `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6-luna` |
 | OpenRouter | Any OpenRouter model ID, passed through as-is (default `anthropic/claude-sonnet-4.5`) |
 
 For Claude and OpenAI, pick a model by name (case-insensitive):
@@ -103,5 +103,7 @@ Each provider remembers its own model. If a saved model drops out of the support
 Configs from older versions (`api_key` / `model`) are migrated to the Claude entry automatically.
 
 `ignore` adds to the built-in list in [diff.go](diff.go). A pattern ending in `/` excludes that directory anywhere in the tree; a pattern containing `/` matches the full path; anything else matches the file name.
+
+With Claude, the system prompt and diff are sent with prompt caching, so pressing `r` (regenerate) within 5 minutes reads them from cache at a fraction of the normal input price (1/20 on Sonnet 5.5 and Opus 5.5). The first request costs about 25% more on input to write the cache, so it pays off once you regenerate at least once. Very small diffs fall under the model's minimum cacheable size and are just sent normally. `sumit -v` shows `cache write` / `cache read` token counts so you can see it working.
 
 Skipped files are still listed by name to the model (without content), so a commit that only bumps a lock file still gets a sensible message. Diffs larger than ~120 KB are cut off with a note to the model.

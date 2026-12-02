@@ -18,7 +18,7 @@ Usage:
                    (if nothing is staged, offers to run git add -A)
   sumit -y         generate and commit without asking
   sumit -p         only print the message (for scripts)
-  sumit -v         also show which files were sent / skipped
+  sumit -v         also show which files were sent / skipped, and token usage
   sumit key        choose a provider (Claude / OpenAI / OpenRouter) and set its key
   sumit model      show the current provider and model
   sumit model M    set the model for the current provider
@@ -65,6 +65,7 @@ func run(args []string, yes, printOnly, verbose bool) error {
 	if err != nil {
 		return err
 	}
+	showUsage = verbose
 	if verbose {
 		for _, f := range sd.Included {
 			fmt.Fprintln(os.Stderr, "  + "+f)

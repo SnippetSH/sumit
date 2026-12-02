@@ -59,7 +59,7 @@ func TestResolveModel(t *testing.T) {
 
 func TestStaleModelFallsBack(t *testing.T) {
 	cfg := &Config{Provider: "openai", Models: map[string]string{"openai": "gpt-5"}}
-	if cfg.model() != "gpt-6.2-astra" || cfg.staleModel() != "gpt-5" {
+	if cfg.model() != "gpt-6.2-sol" || cfg.staleModel() != "gpt-5" {
 		t.Errorf("model=%q stale=%q", cfg.model(), cfg.staleModel())
 	}
 }

@@ -4,11 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 )
+
+// showUsage prints token usage per request (set by -v).
+var showUsage bool
 
 const systemPrompt = `You write git commit messages from a staged diff.
 
@@ -77,7 +81,14 @@ func generateClaude(ctx context.Context, cfg *Config, sd *StagedDiff) (string, e
 		MaxTokens: 4000,
 		System:    []anthropic.BetaTextBlockParam{{Text: systemPrompt}},
 		Messages: []anthropic.BetaMessageParam{
-			anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock(buildUserPrompt(sd))),
+			anthropic.NewBetaUserMessage(anthropic.BetaContentBlockParamUnion{
+				OfText: &anthropic.BetaTextBlockParam{
+					Text: buildUserPrompt(sd),
+					// Cache system prompt + diff, so regenerating (`r`) within
+					// 5 minutes reads them from cache at a fraction of the price.
+					CacheControl: anthropic.NewBetaCacheControlEphemeralParam(),
+				},
+			}),
 		},
 		OutputConfig: anthropic.BetaOutputConfigParam{Effort: anthropic.BetaOutputConfigEffort(effort)},
 	}
@@ -99,6 +110,11 @@ func generateClaude(ctx context.Context, cfg *Config, sd *StagedDiff) (string, e
 			}
 		}
 		return "", err
+	}
+	if showUsage {
+		u := resp.Usage
+		fmt.Fprintf(os.Stderr, "  tokens: input %d (cache write %d, cache read %d), output %d\n",
+			u.InputTokens, u.CacheCreationInputTokens, u.CacheReadInputTokens, u.OutputTokens)
 	}
 	if resp.StopReason == anthropic.BetaStopReasonRefusal {
 		return "", errors.New("the model declined to answer for this diff")
