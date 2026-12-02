@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -12,21 +11,25 @@ import (
 	"time"
 )
 
-const usage = `sumit - generate a commit message from staged changes with Claude
+const usage = `sumit - generate a commit message from staged changes with AI
 
 Usage:
-  sumit            generate a message, then commit / regenerate / cancel
+  sumit            generate a message, then commit / regenerate / edit / cancel
+                   (if nothing is staged, offers to run git add -A)
   sumit -y         generate and commit without asking
   sumit -p         only print the message (for scripts)
   sumit -v         also show which files were sent / skipped
-  sumit key [KEY]  set or replace the saved API key (prompts if KEY omitted)
-  sumit model      show the current model
-  sumit model M    set the model, e.g. "opus 5.5", "sonnet 5.5", "haiku"
-                   (default: ` + defaultModel + `; saved for later runs)
+  sumit key        choose a provider (Claude / OpenAI / OpenRouter) and set its key
+  sumit model      show the current provider and model
+  sumit model M    set the model for the current provider
+                   by name: opus / fable / sonnet / haiku (Claude),
+                   astra / sol / terra / luna (OpenAI)
   sumit effort     show the current effort
   sumit effort E   set effort: low/medium/high (or l/m/h), xhigh, max
-                   (default: ` + defaultEffort + `; saved for later runs)
+                   (default: ` + defaultEffort + `)
   sumit config     show the config file path
+
+Settings are saved and used for later runs.
 `
 
 func main() {
@@ -49,85 +52,12 @@ func run(args []string, yes, printOnly, verbose bool) error {
 	}
 
 	if len(args) > 0 {
-		switch args[0] {
-		case "key":
-			var key string
-			if len(args) > 1 {
-				key, err = parseAPIKey(args[1])
-			} else {
-				if cfg.APIKey != "" {
-					fmt.Fprintf(os.Stderr, "Current key: %s\n", maskKey(cfg.APIKey))
-				}
-				key, err = promptAPIKey()
-			}
-			if err != nil {
-				return err
-			}
-			cfg.APIKey = key
-			if err := saveConfig(cfg); err != nil {
-				return err
-			}
-			fmt.Fprintln(os.Stderr, "API key saved.")
-			return nil
-		case "model":
-			if len(args) < 2 {
-				m := cfg.Model
-				if m == "" {
-					m = defaultModel
-				}
-				fmt.Println(m)
-				return nil
-			}
-			id, known, err := resolveModel(strings.Join(args[1:], " "))
-			if err != nil {
-				return err
-			}
-			if !known {
-				fmt.Fprintf(os.Stderr, "warning: %s is not a model sumit knows about; saving it anyway\n", id)
-			}
-			cfg.Model = id
-			if err := saveConfig(cfg); err != nil {
-				return err
-			}
-			fmt.Fprintf(os.Stderr, "Model set to %s (saved, used from now on)\n", id)
-			return nil
-		case "effort":
-			if len(args) < 2 {
-				e := cfg.Effort
-				if e == "" {
-					e = defaultEffort
-				}
-				fmt.Println(e)
-				return nil
-			}
-			e, err := resolveEffort(args[1])
-			if err != nil {
-				return err
-			}
-			cfg.Effort = e
-			if err := saveConfig(cfg); err != nil {
-				return err
-			}
-			fmt.Fprintf(os.Stderr, "Effort set to %s (saved, used from now on)\n", e)
-			return nil
-		case "config":
-			p, err := configPath()
-			if err != nil {
-				return err
-			}
-			fmt.Println(p)
-			return nil
-		default:
-			flag.Usage()
-			return fmt.Errorf("unknown command %q", args[0])
-		}
+		return runCommand(cfg, args)
 	}
-
-	in := bufio.NewReader(os.Stdin)
 
 	sd, err := collectStagedDiff(cfg.Ignore)
 	if errors.Is(err, errNothingStaged) {
-		sd, err = offerStageAll(in, cfg.Ignore)
+		sd, err = offerStageAll(cfg.Ignore)
 		if sd == nil && err == nil {
 			return nil // user declined, or nothing to commit
 		}
@@ -147,11 +77,14 @@ func run(args []string, yes, printOnly, verbose bool) error {
 	if err := ensureAPIKey(cfg); err != nil {
 		return err
 	}
+	if old := cfg.staleModel(); old != "" {
+		fmt.Fprintf(os.Stderr, "Saved model %s is no longer supported; using %s (change with `sumit model`)\n", old, cfg.model())
+	}
 
 	for {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		if !printOnly {
-			fmt.Fprintln(os.Stderr, "Generating commit message...")
+			fmt.Fprintf(os.Stderr, "Generating commit message (%s)...\n", cfg.model())
 		}
 		msg, err := generateMessage(ctx, cfg, sd)
 		cancel()
@@ -169,14 +102,14 @@ func run(args []string, yes, printOnly, verbose bool) error {
 		}
 
 		fmt.Fprint(os.Stderr, "Commit? [Y]es / [r]egenerate / [e]dit / [n]o: ")
-		switch strings.ToLower(readLine(in)) {
+		switch strings.ToLower(readLine()) {
 		case "", "y", "yes":
 			return commit(msg)
 		case "r":
 			continue
 		case "e":
 			fmt.Fprint(os.Stderr, "Message: ")
-			edited := readLine(in)
+			edited := readLine()
 			if edited == "" {
 				edited = msg
 			}
@@ -188,16 +121,68 @@ func run(args []string, yes, printOnly, verbose bool) error {
 	}
 }
 
-// readLine reads one line of user input, trimmed. It also strips the
-// byte-order mark PowerShell adds when input is piped in.
-func readLine(in *bufio.Reader) string {
-	s, _ := in.ReadString('\n')
-	return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(s), "\uFEFF"))
+func runCommand(cfg *Config, args []string) error {
+	switch args[0] {
+	case "key":
+		if len(args) > 1 {
+			return errors.New("`sumit key` takes no arguments (keys on the command line end up in shell history); run `sumit key` and paste the key at the prompt")
+		}
+		return setupKey(cfg)
+
+	case "model":
+		p := cfg.provider()
+		if len(args) < 2 {
+			fmt.Printf("%s: %s\n", p.Label, cfg.model())
+			if names := supportedNames(p.ID); names != "" {
+				fmt.Printf("available: %s\n", names)
+			}
+			return nil
+		}
+		id, warning, err := resolveModel(p.ID, strings.Join(args[1:], " "))
+		if err != nil {
+			return err
+		}
+		if warning != "" {
+			fmt.Fprintln(os.Stderr, "warning: "+warning)
+		}
+		cfg.Models[p.ID] = id
+		if err := saveConfig(cfg); err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "%s model set to %s (saved, used from now on)\n", p.Label, id)
+		return nil
+
+	case "effort":
+		if len(args) < 2 {
+			fmt.Println(cfg.effort())
+			return nil
+		}
+		e, err := resolveEffort(args[1])
+		if err != nil {
+			return err
+		}
+		cfg.Effort = e
+		if err := saveConfig(cfg); err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "Effort set to %s (saved, used from now on)\n", e)
+		return nil
+
+	case "config":
+		p, err := configPath()
+		if err != nil {
+			return err
+		}
+		fmt.Println(p)
+		return nil
+	}
+	flag.Usage()
+	return fmt.Errorf("unknown command %q", args[0])
 }
 
 // offerStageAll runs when nothing is staged: it shows the working-tree changes
 // and asks whether to `git add -A` them. Returns (nil, nil) if the user says no.
-func offerStageAll(in *bufio.Reader, extraIgnore []string) (*StagedDiff, error) {
+func offerStageAll(extraIgnore []string) (*StagedDiff, error) {
 	changes, err := unstagedChanges()
 	if err != nil {
 		return nil, err
@@ -217,7 +202,7 @@ func offerStageAll(in *bufio.Reader, extraIgnore []string) (*StagedDiff, error) 
 		fmt.Fprintln(os.Stderr, "  "+c)
 	}
 	fmt.Fprint(os.Stderr, "\nRun `git add -A` and generate a commit message? [Y/n]: ")
-	switch strings.ToLower(readLine(in)) {
+	switch strings.ToLower(readLine()) {
 	case "", "y", "yes":
 	default:
 		fmt.Fprintln(os.Stderr, "Cancelled.")

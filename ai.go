@@ -51,17 +51,28 @@ func buildUserPrompt(sd *StagedDiff) string {
 }
 
 func generateMessage(ctx context.Context, cfg *Config, sd *StagedDiff) (string, error) {
-	model := cfg.Model
-	if model == "" {
-		model = defaultModel
+	var text string
+	var err error
+	if p := cfg.provider(); p.ID == "claude" {
+		text, err = generateClaude(ctx, cfg, sd)
+	} else {
+		text, err = generateOpenAICompat(ctx, p, cfg, sd)
 	}
-	effort := cfg.Effort
-	if effort == "" {
-		effort = defaultEffort
+	if err != nil {
+		return "", err
 	}
-	client := anthropic.NewClient(option.WithAPIKey(cfg.APIKey))
+	msg := cleanMessage(text)
+	if msg == "" {
+		return "", errors.New("the model returned an empty response")
+	}
+	return msg, nil
+}
 
-	resp, err := client.Beta.Messages.New(ctx, anthropic.BetaMessageNewParams{
+func generateClaude(ctx context.Context, cfg *Config, sd *StagedDiff) (string, error) {
+	model, effort := cfg.model(), cfg.effort()
+	client := anthropic.NewClient(option.WithAPIKey(cfg.apiKey()))
+
+	params := anthropic.BetaMessageNewParams{
 		Model:     anthropic.Model(model),
 		MaxTokens: 4000,
 		System:    []anthropic.BetaTextBlockParam{{Text: systemPrompt}},
@@ -69,10 +80,14 @@ func generateMessage(ctx context.Context, cfg *Config, sd *StagedDiff) (string, 
 			anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock(buildUserPrompt(sd))),
 		},
 		OutputConfig: anthropic.BetaOutputConfigParam{Effort: anthropic.BetaOutputConfigEffort(effort)},
-		// If a safety classifier declines, let the API retry on a fallback model.
-		Fallbacks: anthropic.BetaFallbacksParamOfDefault(),
-		Betas:     []anthropic.AnthropicBeta{anthropic.AnthropicBetaServerSideFallback2026_07_01},
-	})
+	}
+	// If a safety classifier declines, let the API retry on a fallback model.
+	// Haiku 5.5 has no server-side fallback, so it's left off there.
+	if model != "claude-haiku-5-5" {
+		params.Fallbacks = anthropic.BetaFallbacksParamOfDefault()
+		params.Betas = []anthropic.AnthropicBeta{anthropic.AnthropicBetaServerSideFallback2026_07_01}
+	}
+	resp, err := client.Beta.Messages.New(ctx, params)
 	if err != nil {
 		var apiErr *anthropic.Error
 		if errors.As(err, &apiErr) {
@@ -95,11 +110,10 @@ func generateMessage(ctx context.Context, cfg *Config, sd *StagedDiff) (string, 
 			text += t.Text
 		}
 	}
-	msg := cleanMessage(text)
-	if msg == "" {
+	if strings.TrimSpace(text) == "" {
 		return "", fmt.Errorf("empty response from model (stop reason: %s)", resp.StopReason)
 	}
-	return msg, nil
+	return text, nil
 }
 
 // cleanMessage keeps the first non-empty line and strips stray quoting.
