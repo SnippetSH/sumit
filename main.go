@@ -19,6 +19,8 @@ Usage:
   sumit -y         generate and commit without asking
   sumit -p         only print the message (for scripts)
   sumit -v         also show which files were sent / skipped, and token usage
+  sumit -e rs,py   only send the diff of files with these extensions
+                   (other staged files are listed by name only)
   sumit key        choose a provider (Claude / OpenAI / OpenRouter) and set its key
   sumit model      show the current provider and model
   sumit model M    set the model for the current provider
@@ -37,15 +39,21 @@ func main() {
 	yes := flag.Bool("y", false, "commit without confirmation")
 	printOnly := flag.Bool("p", false, "print the message only")
 	verbose := flag.Bool("v", false, "show included/skipped files")
+	extSpec := flag.String("e", "", "only send diffs of these extensions, e.g. rs,py")
 	flag.Parse()
 
-	if err := run(flag.Args(), *yes, *printOnly, *verbose); err != nil {
+	exts := parseExts(*extSpec)
+	if *extSpec != "" && len(exts) == 0 {
+		fmt.Fprintln(os.Stderr, "sumit: -e needs at least one extension, e.g. -e rs,py")
+		os.Exit(2)
+	}
+	if err := run(flag.Args(), *yes, *printOnly, *verbose, exts); err != nil {
 		fmt.Fprintln(os.Stderr, "sumit:", err)
 		os.Exit(1)
 	}
 }
 
-func run(args []string, yes, printOnly, verbose bool) error {
+func run(args []string, yes, printOnly, verbose bool, exts []string) error {
 	cfg, err := loadConfig()
 	if err != nil {
 		return err
@@ -55,9 +63,9 @@ func run(args []string, yes, printOnly, verbose bool) error {
 		return runCommand(cfg, args)
 	}
 
-	sd, err := collectStagedDiff(cfg.Ignore)
+	sd, err := collectStagedDiff(cfg.Ignore, exts)
 	if errors.Is(err, errNothingStaged) {
-		sd, err = offerStageAll(cfg.Ignore)
+		sd, err = offerStageAll(cfg.Ignore, exts)
 		if sd == nil && err == nil {
 			return nil // user declined, or nothing to commit
 		}
@@ -183,7 +191,7 @@ func runCommand(cfg *Config, args []string) error {
 
 // offerStageAll runs when nothing is staged: it shows the working-tree changes
 // and asks whether to `git add -A` them. Returns (nil, nil) if the user says no.
-func offerStageAll(extraIgnore []string) (*StagedDiff, error) {
+func offerStageAll(extraIgnore, exts []string) (*StagedDiff, error) {
 	changes, err := unstagedChanges()
 	if err != nil {
 		return nil, err
@@ -213,7 +221,7 @@ func offerStageAll(extraIgnore []string) (*StagedDiff, error) {
 	if _, err := git("add", "-A"); err != nil {
 		return nil, err
 	}
-	return collectStagedDiff(extraIgnore)
+	return collectStagedDiff(extraIgnore, exts)
 }
 
 func commit(msg string) error {

@@ -61,6 +61,29 @@ func isIgnored(file string, patterns []string) bool {
 	return false
 }
 
+// parseExts turns "rs,py" / ".rs .py" into lowercase ".rs", ".py".
+func parseExts(spec string) []string {
+	var exts []string
+	for _, e := range strings.FieldsFunc(spec, func(r rune) bool { return r == ',' || r == ' ' }) {
+		e = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(e), "."))
+		if e != "" {
+			exts = append(exts, "."+e)
+		}
+	}
+	return exts
+}
+
+// hasExt reports whether file ends in one of exts (case-insensitive).
+func hasExt(file string, exts []string) bool {
+	ext := strings.ToLower(path.Ext(strings.ReplaceAll(file, "\\", "/")))
+	for _, e := range exts {
+		if ext == e {
+			return true
+		}
+	}
+	return false
+}
+
 func git(args ...string) (string, error) {
 	cmd := exec.Command("git", args...)
 	var out, stderr bytes.Buffer
@@ -102,7 +125,9 @@ func unstagedChanges() ([]string, error) {
 // maxDiffBytes caps what we send so a huge refactor doesn't blow up cost.
 const maxDiffBytes = 120_000
 
-func collectStagedDiff(extraIgnore []string) (*StagedDiff, error) {
+// collectStagedDiff gathers the staged diff. If onlyExts is non-empty, only
+// files with those extensions have their diff sent; the rest are listed as skipped.
+func collectStagedDiff(extraIgnore, onlyExts []string) (*StagedDiff, error) {
 	if _, err := git("rev-parse", "--is-inside-work-tree"); err != nil {
 		return nil, errors.New("not inside a git repository")
 	}
@@ -118,7 +143,7 @@ func collectStagedDiff(extraIgnore []string) (*StagedDiff, error) {
 		if f == "" {
 			continue
 		}
-		if isIgnored(f, patterns) {
+		if isIgnored(f, patterns) || (len(onlyExts) > 0 && !hasExt(f, onlyExts)) {
 			sd.Skipped = append(sd.Skipped, f)
 		} else {
 			sd.Included = append(sd.Included, f)

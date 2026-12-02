@@ -40,7 +40,7 @@ func buildUserPrompt(sd *StagedDiff) string {
 		b.WriteString("- " + f + "\n")
 	}
 	if len(sd.Skipped) > 0 {
-		b.WriteString("\nAlso changed (generated/lock/binary files, content omitted; mention only if they are the whole change):\n")
+		b.WriteString("\nAlso changed (content omitted: generated/lock/binary or filtered out; mention only if they are the whole change):\n")
 		for _, f := range sd.Skipped {
 			b.WriteString("- " + f + "\n")
 		}

@@ -41,6 +41,7 @@ On first run (or whenever the selected provider has no key) it runs the `sumit k
 | `sumit -y` | Generate and commit without asking |
 | `sumit -p` | Only print the message |
 | `sumit -v` | Show which files were sent and which were skipped, plus token usage (Claude) |
+| `sumit -e rs,py` | Only send the diff of files with these extensions; other staged files (`.toml`, `.md`, ...) are sent by name only. Combine with others, e.g. `sumit -v -e rs,py` |
 | `sumit key` | Choose a provider and set its API key (see below) |
 | `sumit model` | Show the current provider and model |
 | `sumit model <name>` | Change the model for the current provider |
