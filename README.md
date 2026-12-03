@@ -105,7 +105,7 @@ On first run (or whenever the selected provider has no key) it runs the `sumit k
 
 | Command | What it does |
 |---|---|
-| `sumit` | Generate, then `Y` commit / `r` regenerate / `e` edit / `n` cancel |
+| `sumit` | Generate, then `Y` commit / `r` regenerate / `c` add context and regenerate / `e` edit / `n` cancel |
 | `sumit -y` / `--yes` | Generate and commit without asking |
 | `sumit -p` / `--print` | Only print the message |
 | `sumit -v` / `--verbose` | Show which files were sent and which were skipped, plus token usage (Claude) |
@@ -113,6 +113,7 @@ On first run (or whenever the selected provider has no key) it runs the `sumit k
 | `sumit -m conventional` / `--mode` | Use Conventional Commits for this run; `-m simple` for the default style. Short: `-m c` / `-m s` |
 | `sumit -b` / `--body` | Also write a body under the header (conventional mode only) |
 | `sumit --no-body` | Header only for this run, even when `sumit body on` is saved |
+| `sumit -c "text"` / `--context` | Give the AI context the diff can't show: why, what it's for, an issue number. Works in every mode. Not saved |
 | `sumit key` | Choose a provider and set its API key (see below) |
 | `sumit model` | Show the current provider and model |
 | `sumit model <name>` | Change the model for the current provider |
@@ -129,6 +130,16 @@ On first run (or whenever the selected provider has no key) it runs the `sumit k
 | `sumit -h` / `--help` | Show usage |
 
 Options can go before or after a command and combine freely: `sumit -v -e rs,py`, `sumit -e go -p`. Every setting is saved and used on later runs.
+
+### Adding context
+
+The diff shows what changed, not why. Pass the reason with `-c`:
+
+```powershell
+sumit -c "users were logged out after 5 minutes; fixes #42"
+```
+
+Or skip the flag and press `c` at the commit prompt after seeing a message: type the context and sumit regenerates with it (Enter keeps the current context, `-` clears it). With Claude the diff stays cached, so this costs about as little as `r`. Context may start with `-` (`-c "-fix ..."`) unless it is exactly one of sumit's options such as `-v`; write `--context=-v` for that.
 
 ## Conventional Commits
 
