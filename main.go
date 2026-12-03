@@ -25,9 +25,14 @@ Usage:
   sumit -v         also show which files were sent / skipped, and token usage
   sumit -e rs,py   only send the diff of files with these extensions
                    (other staged files are listed by name only)
+  sumit -m conventional
+                   use Conventional Commits for this run: type(scope): subject
+                   (-m simple for sumit's own style; short: -m c / -m s)
+  sumit -b         also write a body under the header (conventional mode only)
+  sumit --no-body  header only, even when ` + "`sumit body on`" + ` is saved
   sumit -h         show this help
 
-Long forms: --yes, --print, --verbose, --ext, --help.
+Long forms: --yes, --print, --verbose, --ext, --mode, --body, --help.
 Options can go anywhere, e.g. sumit -e go -v or sumit -v -e go.
   sumit key        choose a provider (Claude / OpenAI / OpenRouter) and set its key
   sumit model      show the current provider and model
@@ -37,6 +42,10 @@ Options can go anywhere, e.g. sumit -e go -v or sumit -v -e go.
   sumit effort     show the current effort
   sumit effort E   set effort: low/medium/high (or l/m/h), xhigh, max
                    (default: ` + defaultEffort + `)
+  sumit mode       show the current message mode
+  sumit mode M     set the mode: simple (default) or conventional (or s/c)
+  sumit body       show whether conventional mode always adds a body
+  sumit body on    always add a body in conventional mode (off to stop)
   sumit config     show the config file path
   sumit install    copy sumit to your user bin folder and put it on PATH
                    (Windows: %LOCALAPPDATA%\Programs\sumit, others: ~/.local/bin)
@@ -49,6 +58,8 @@ Settings are saved and used for later runs.
 // options holds the parsed command line: flags plus the subcommand words.
 type options struct {
 	yes, printOnly, verbose, help, version bool
+	body, noBody                           bool
+	mode                                   string // "" when -m was not given
 	exts                                   []string
 	args                                   []string // subcommand and its arguments
 }
@@ -62,6 +73,9 @@ func parseArgs(argv []string) (*options, error) {
 	p.Add("--print", ezarg.Short("-p"), ezarg.Flag(), ezarg.Help("only print the message"))
 	p.Add("--verbose", ezarg.Short("-v"), ezarg.Flag(), ezarg.Help("show sent/skipped files and token usage"))
 	p.Add("--ext", ezarg.Short("-e"), ezarg.List(), ezarg.Arg("<ext,...>"), ezarg.Help("only send diffs of these extensions, e.g. -e rs,py"))
+	p.Add("--mode", ezarg.Short("-m"), ezarg.Arg("<simple|conventional>"), ezarg.Help("message style for this run"))
+	p.Add("--body", ezarg.Short("-b"), ezarg.Flag(), ezarg.Help("add a body (conventional mode)"))
+	p.Add("--no-body", ezarg.Flag(), ezarg.Help("header only, even if `sumit body on` is saved"))
 	p.Add("--help", ezarg.Short("-h"), ezarg.Flag(), ezarg.Help("show help"))
 	p.Add("--version", ezarg.Short("-version"), ezarg.Flag(), ezarg.Help("show the version"))
 
@@ -76,6 +90,19 @@ func parseArgs(argv []string) (*options, error) {
 	o.verbose, _ = a.Bool("verbose")
 	o.help, _ = a.Bool("help")
 	o.version, _ = a.Bool("version")
+	o.body, _ = a.Bool("body")
+	o.noBody, _ = a.Bool("no-body")
+
+	mode, err := a.String("mode")
+	switch {
+	case errors.Is(err, ezarg.ErrNotSet):
+	case err != nil:
+		return nil, err
+	default:
+		if o.mode, err = resolveMode(mode); err != nil {
+			return nil, err
+		}
+	}
 
 	ext, err := a.Strings("ext")
 	switch {
@@ -106,13 +133,14 @@ func main() {
 		return
 	}
 
-	if err := run(o.args, o.yes, o.printOnly, o.verbose, o.exts); err != nil {
+	if err := run(o); err != nil {
 		fmt.Fprintln(os.Stderr, "sumit:", err)
 		os.Exit(1)
 	}
 }
 
-func run(args []string, yes, printOnly, verbose bool, exts []string) error {
+func run(o *options) error {
+	args, yes, printOnly, verbose, exts := o.args, o.yes, o.printOnly, o.verbose, o.exts
 	cfg, err := loadConfig()
 	if err != nil {
 		return err
@@ -120,6 +148,11 @@ func run(args []string, yes, printOnly, verbose bool, exts []string) error {
 
 	if len(args) > 0 {
 		return runCommand(cfg, args)
+	}
+	// Check the flags before staging anything.
+	style, err := resolveStyle(cfg, o.mode, o.body, o.noBody)
+	if err != nil {
+		return err
 	}
 
 	sd, err := collectStagedDiff(cfg.Ignore, cfg.Sensitive, exts)
@@ -159,9 +192,9 @@ func run(args []string, yes, printOnly, verbose bool, exts []string) error {
 	for {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		if !printOnly {
-			fmt.Fprintf(os.Stderr, "Generating commit message (%s)...\n", cfg.model())
+			fmt.Fprintf(os.Stderr, "Generating commit message (%s, %s)...\n", cfg.model(), style)
 		}
-		msg, err := generateMessage(ctx, cfg, sd)
+		msg, err := generateMessage(ctx, cfg, sd, style)
 		cancel()
 		if err != nil {
 			return err
@@ -171,7 +204,7 @@ func run(args []string, yes, printOnly, verbose bool, exts []string) error {
 			fmt.Println(msg)
 			return nil
 		}
-		fmt.Printf("\n  %s\n\n", msg)
+		fmt.Printf("\n%s\n\n", indent(msg, "  "))
 		if yes {
 			return commit(msg)
 		}
@@ -183,6 +216,11 @@ func run(args []string, yes, printOnly, verbose bool, exts []string) error {
 		case "r":
 			continue
 		case "e":
+			if strings.Contains(msg, "\n") {
+				// A body doesn't fit on one input line: open git's editor
+				// with the message filled in.
+				return commitEdit(msg)
+			}
 			fmt.Fprint(os.Stderr, "Message: ")
 			edited := readLine()
 			if edited == "" {
@@ -241,6 +279,51 @@ func runCommand(cfg *Config, args []string) error {
 			return err
 		}
 		fmt.Fprintf(os.Stderr, "Effort set to %s (saved, used from now on)\n", e)
+		return nil
+
+	case "mode":
+		if len(args) < 2 {
+			fmt.Println(cfg.mode())
+			return nil
+		}
+		m, err := resolveMode(args[1])
+		if err != nil {
+			return err
+		}
+		cfg.Mode = m
+		if err := saveConfig(cfg); err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "Mode set to %s (saved, used from now on)\n", m)
+		if m == modeConventional && cfg.Body {
+			fmt.Fprintln(os.Stderr, "A body is added too (`sumit body off` to stop).")
+		}
+		return nil
+
+	case "body":
+		if len(args) < 2 {
+			fmt.Println(onOff(cfg.Body))
+			if cfg.Body && cfg.mode() != modeConventional {
+				fmt.Fprintln(os.Stderr, "(only used in conventional mode; current mode is "+cfg.mode()+")")
+			}
+			return nil
+		}
+		on, err := resolveOnOff(args[1])
+		if err != nil {
+			return err
+		}
+		cfg.Body = on
+		if err := saveConfig(cfg); err != nil {
+			return err
+		}
+		if !on {
+			fmt.Fprintln(os.Stderr, "Body turned off (saved; -b adds one for a single run).")
+			return nil
+		}
+		fmt.Fprintln(os.Stderr, "Conventional mode now always adds a body (saved; --no-body skips it for a single run).")
+		if cfg.mode() != modeConventional {
+			fmt.Fprintln(os.Stderr, "Note: the current mode is "+cfg.mode()+"; it applies once you run `sumit mode conventional` or use -m conventional.")
+		}
 		return nil
 
 	case "version":
@@ -388,6 +471,33 @@ func printSensitive(files []string) {
 	for _, f := range files {
 		fmt.Fprintln(os.Stderr, "  ! "+f)
 	}
+}
+
+func onOff(b bool) string {
+	if b {
+		return "on"
+	}
+	return "off"
+}
+
+// indent prefixes every non-empty line of s.
+func indent(s, prefix string) string {
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		if l != "" {
+			lines[i] = prefix + l
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// commitEdit commits with msg filled in to git's editor.
+func commitEdit(msg string) error {
+	cmd := exec.Command("git", "commit", "-e", "-m", msg)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	cmd.Stdin = os.Stdin
+	return cmd.Run()
 }
 
 func commit(msg string) error {

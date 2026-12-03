@@ -58,6 +58,9 @@ type Config struct {
 	Keys     map[string]string `json:"keys,omitempty"`     // provider -> API key
 	Models   map[string]string `json:"models,omitempty"`   // provider -> model
 	Effort   string            `json:"effort,omitempty"`
+	Mode     string            `json:"mode,omitempty"` // simple (default) or conventional
+	// Always add a body in conventional mode (as if -b were given).
+	Body bool `json:"body,omitempty"`
 	// Extra glob patterns to exclude from the diff, on top of the built-in list.
 	Ignore []string `json:"ignore,omitempty"`
 	// Extra glob patterns for secret-looking files, on top of the built-in list.
@@ -101,6 +104,13 @@ func (c *Config) effort() string {
 		return c.Effort
 	}
 	return defaultEffort
+}
+
+func (c *Config) mode() string {
+	if m, err := resolveMode(c.Mode); err == nil {
+		return m
+	}
+	return defaultMode
 }
 
 func configPath() (string, error) {

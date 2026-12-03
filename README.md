@@ -6,7 +6,7 @@ Reads your staged changes (`git diff --staged`), drops noise (lock files, build 
 upd: update user data fetch API
 ```
 
-Prefixes: `feat` / `new` / `upd` / `fix` / `refactor` / `del`.
+Prefixes: `feat` / `new` / `upd` / `fix` / `refactor` / `del`. Prefer [Conventional Commits](#conventional-commits)? Use `-m conventional`.
 
 Works with **Claude** (default), **OpenAI**, or **OpenRouter**.
 
@@ -110,11 +110,18 @@ On first run (or whenever the selected provider has no key) it runs the `sumit k
 | `sumit -p` / `--print` | Only print the message |
 | `sumit -v` / `--verbose` | Show which files were sent and which were skipped, plus token usage (Claude) |
 | `sumit -e rs,py` / `--ext` | Only send the diff of files with these extensions; other staged files (`.toml`, `.md`, ...) are sent by name only. Write the list with commas (`rs,py` or `rs, py`) |
+| `sumit -m conventional` / `--mode` | Use Conventional Commits for this run; `-m simple` for the default style. Short: `-m c` / `-m s` |
+| `sumit -b` / `--body` | Also write a body under the header (conventional mode only) |
+| `sumit --no-body` | Header only for this run, even when `sumit body on` is saved |
 | `sumit key` | Choose a provider and set its API key (see below) |
 | `sumit model` | Show the current provider and model |
 | `sumit model <name>` | Change the model for the current provider |
 | `sumit effort` | Show the current effort |
 | `sumit effort m` | Set effort: `low`/`medium`/`high` (or `l`/`m`/`h`), `xhigh`, `max`. Default `low` |
+| `sumit mode` | Show the current message mode |
+| `sumit mode c` | Set the mode: `simple` (default) or `conventional` (or `s`/`c`) |
+| `sumit body` | Show whether conventional mode always adds a body |
+| `sumit body on` | Always add a body in conventional mode (`off` to stop) |
 | `sumit config` | Print the config file path |
 | `sumit install` | Copy sumit to your user bin folder and put it on `PATH` (see Install) |
 | `sumit uninstall` | Remove that copy and the `PATH` entry |
@@ -122,6 +129,26 @@ On first run (or whenever the selected provider has no key) it runs the `sumit k
 | `sumit -h` / `--help` | Show usage |
 
 Options can go before or after a command and combine freely: `sumit -v -e rs,py`, `sumit -e go -p`. Every setting is saved and used on later runs.
+
+## Conventional Commits
+
+`sumit -m conventional` (or `sumit mode conventional` to make it the default) writes a [Conventional Commits](https://www.conventionalcommits.org/) header: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` or `revert`, with an optional scope and `!` for breaking changes. By default it is just that one line:
+
+```
+feat(cli): add conventional commit mode
+```
+
+Add `-b` to also get a body (and a `BREAKING CHANGE:` footer when it applies):
+
+```
+feat(cli): add conventional commit mode
+
+- add -m/--mode to pick simple or conventional messages per run
+- add -b/--body to write a body under the header
+- save the default mode and an always-body setting in the config
+```
+
+`sumit body on` adds a body every time in conventional mode; `--no-body` skips it for one run. The body setting does nothing in simple mode, and `-b` there is an error. When a message has a body, `e` (edit) opens git's editor with the message filled in instead of asking for one line.
 
 ## Providers and keys
 
@@ -169,6 +196,8 @@ Each provider remembers its own model. If a saved model drops out of the support
   "keys": { "claude": "sk-ant-...", "openai": "sk-..." },
   "models": { "claude": "claude-opus-5-5", "openai": "gpt-6.1-terra" },
   "effort": "low",
+  "mode": "conventional",
+  "body": true,
   "ignore": ["*.svg", "docs/generated/", "migrations/*.sql"],
   "sensitive": ["secrets/", "*.secret"]
 }

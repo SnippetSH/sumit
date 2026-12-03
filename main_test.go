@@ -22,6 +22,9 @@ func TestParseArgs(t *testing.T) {
 		{[]string{"-h"}, options{help: true}},
 		{[]string{"--version"}, options{version: true}},
 		{[]string{"-version"}, options{version: true}},
+		{[]string{"-m", "c", "-b"}, options{mode: modeConventional, body: true}},
+		{[]string{"--mode", "simple"}, options{mode: modeSimple}},
+		{[]string{"--no-body", "-m", "conventional"}, options{mode: modeConventional, noBody: true}},
 	}
 	for _, tt := range tests {
 		got, err := parseArgs(tt.argv)
@@ -44,6 +47,8 @@ func TestParseArgsErrors(t *testing.T) {
 		{"-e"},              // missing value
 		{"-e", "", "model"}, // empty value must not swallow the subcommand
 		{"-e", "."},         // no usable extension
+		{"-m", "nope"},      // unknown mode
+		{"-m"},              // missing mode
 	} {
 		if o, err := parseArgs(argv); err == nil {
 			t.Errorf("parseArgs(%q): expected error, got %+v", argv, *o)

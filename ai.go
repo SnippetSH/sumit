@@ -14,26 +14,7 @@ import (
 // showUsage prints token usage per request (set by -v).
 var showUsage bool
 
-const systemPrompt = `You write git commit messages from a staged diff.
-
-Output exactly ONE line, nothing else: no quotes, no markdown, no explanation.
-
-Format: <type>: <summary>
-Types (pick the single best one):
-- feat: a new user-facing feature or capability
-- new: a new file, module, component, or endpoint added
-- upd: a modification or improvement to existing behavior
-- fix: a bug fix
-- refactor: restructuring code without changing behavior
-- del: removal of code, files, or features
-
-Rules:
-- English, imperative mood, lowercase start after the colon.
-- Keep it as short as possible: ideally under 60 characters, one sentence (at most 1.5 if truly needed).
-- Describe WHAT changed at a high level, not line-by-line details.
-- Small tweaks get small messages. Example: a minor change to the server API that fetches user data -> "upd: update user data fetch API".`
-
-func buildUserPrompt(sd *StagedDiff) string {
+func buildUserPrompt(sd *StagedDiff, style msgStyle) string {
 	var b strings.Builder
 	b.WriteString("Changed files:\n")
 	for _, f := range sd.Included {
@@ -54,36 +35,36 @@ func buildUserPrompt(sd *StagedDiff) string {
 	return b.String()
 }
 
-func generateMessage(ctx context.Context, cfg *Config, sd *StagedDiff) (string, error) {
+func generateMessage(ctx context.Context, cfg *Config, sd *StagedDiff, style msgStyle) (string, error) {
 	var text string
 	var err error
 	if p := cfg.provider(); p.ID == "claude" {
-		text, err = generateClaude(ctx, cfg, sd)
+		text, err = generateClaude(ctx, cfg, sd, style)
 	} else {
-		text, err = generateOpenAICompat(ctx, p, cfg, sd)
+		text, err = generateOpenAICompat(ctx, p, cfg, sd, style)
 	}
 	if err != nil {
 		return "", err
 	}
-	msg := cleanMessage(text)
+	msg := cleanMessage(text, style.body)
 	if msg == "" {
 		return "", errors.New("the model returned an empty response")
 	}
 	return msg, nil
 }
 
-func generateClaude(ctx context.Context, cfg *Config, sd *StagedDiff) (string, error) {
+func generateClaude(ctx context.Context, cfg *Config, sd *StagedDiff, style msgStyle) (string, error) {
 	model, effort := cfg.model(), cfg.effort()
 	client := anthropic.NewClient(option.WithAPIKey(cfg.apiKey()))
 
 	params := anthropic.BetaMessageNewParams{
 		Model:     anthropic.Model(model),
 		MaxTokens: 4000,
-		System:    []anthropic.BetaTextBlockParam{{Text: systemPrompt}},
+		System:    []anthropic.BetaTextBlockParam{{Text: systemPromptFor(style)}},
 		Messages: []anthropic.BetaMessageParam{
 			anthropic.NewBetaUserMessage(anthropic.BetaContentBlockParamUnion{
 				OfText: &anthropic.BetaTextBlockParam{
-					Text: buildUserPrompt(sd),
+					Text: buildUserPrompt(sd, style),
 					// Cache system prompt + diff, so regenerating (`r`) within
 					// 5 minutes reads them from cache at a fraction of the price.
 					CacheControl: anthropic.NewBetaCacheControlEphemeralParam(),
@@ -132,15 +113,47 @@ func generateClaude(ctx context.Context, cfg *Config, sd *StagedDiff) (string, e
 	return text, nil
 }
 
-// cleanMessage keeps the first non-empty line and strips stray quoting.
-func cleanMessage(s string) string {
-	for _, line := range strings.Split(s, "\n") {
-		line = strings.TrimSpace(line)
-		line = strings.Trim(line, "`\"'")
-		line = strings.TrimSpace(line)
-		if line != "" {
-			return line
+// cleanMessage tidies the model's output. For a one-line message it keeps the
+// first non-empty line and strips stray quoting. With multiline (a body was
+// asked for) it keeps every line, dropping code fences, trailing spaces and
+// extra blank lines, and makes sure a blank line follows the header.
+func cleanMessage(s string, multiline bool) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	if !multiline {
+		for _, line := range strings.Split(s, "\n") {
+			if line = trimQuotes(line); line != "" {
+				return line
+			}
 		}
+		return ""
 	}
-	return ""
+
+	var lines []string
+	for _, line := range strings.Split(s, "\n") {
+		line = strings.TrimRight(line, " \t")
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			continue
+		}
+		if len(lines) == 0 {
+			if line = trimQuotes(line); line == "" {
+				continue // leading blank lines
+			}
+			lines = append(lines, line, "")
+			continue
+		}
+		if line == "" && lines[len(lines)-1] == "" {
+			continue // collapse blank runs (and the one after the header)
+		}
+		lines = append(lines, line)
+	}
+	for len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	return strings.Join(lines, "\n")
+}
+
+func trimQuotes(line string) string {
+	line = strings.TrimSpace(line)
+	line = strings.Trim(line, "`\"'")
+	return strings.TrimSpace(line)
 }
