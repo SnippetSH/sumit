@@ -1,5 +1,7 @@
 # sumit
 
+**English** | [한국어](README.ko.md)
+
 Reads your staged changes (`git diff --staged`), drops noise (lock files, build output, minified/generated files, binaries), and asks an AI for a short one-line commit message:
 
 ```
@@ -23,7 +25,7 @@ Download the archive for your platform from [Releases](https://github.com/Snippe
 | macOS Intel | `sumit-darwin-amd64.tar.gz` |
 | macOS Apple Silicon | `sumit-darwin-arm64.tar.gz` |
 
-Each archive holds a folder of the same name with the binary, `README.md` and `LICENSE`. `checksums.txt` lists the SHA-256 of each archive. The URLs below always point to the latest release.
+Each archive holds a folder of the same name with the binary, `README.md`, `README.ko.md` and `LICENSE`. `checksums.txt` lists the SHA-256 of each archive. The URLs below always point to the latest release.
 
 **macOS / Linux** (replace `darwin-arm64` with your platform from the table):
 

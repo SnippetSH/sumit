@@ -62,7 +62,7 @@ jobs:
           mkdir -p "build/$name" dist
           # keep these flags in sync with ci.yml so the build cache matches
           go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o "build/$name/$bin" .
-          cp README.md LICENSE "build/$name/"
+          cp README.md README.ko.md LICENSE "build/$name/"
 
           # zip for Windows, tar.gz elsewhere (tar keeps the executable bit).
           # Files sit inside a $name/ folder so extracting never overwrites
