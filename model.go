@@ -13,7 +13,7 @@ type ModelInfo struct {
 }
 
 // Supported models per provider. The first entry is the provider default.
-// OpenRouter has no list: any OpenRouter model ID is accepted as-is.
+// OpenRouter and the Codex CLI have no list: any model ID is accepted as-is.
 var supportedModels = map[string][]ModelInfo{
 	"claude": {
 		{ID: "claude-sonnet-5-5", Name: "sonnet", Version: "5.5"},
@@ -40,7 +40,17 @@ var vendorOnly = map[string]map[string]string{
 
 var tokenRe = regexp.MustCompile(`[a-z]+|\d+(?:[.\-_]\d+)?`)
 
+// modelCatalog is the provider whose model list applies: the Claude CLI
+// takes the same names as the Claude API.
+func modelCatalog(provider string) string {
+	if p := findProvider(provider); p != nil && p.ModelsLike != "" {
+		return p.ModelsLike
+	}
+	return provider
+}
+
 func isSupportedModel(provider, id string) bool {
+	provider = modelCatalog(provider)
 	list, ok := supportedModels[provider]
 	if !ok {
 		return true // free-form provider (OpenRouter)
@@ -65,6 +75,7 @@ func isSupportedModel(provider, id string) bool {
 // Just "claude" means sonnet; just "gpt" means sol.
 // OpenRouter IDs pass through unchanged.
 func resolveModel(provider, input string) (id, warning string, err error) {
+	provider = modelCatalog(provider)
 	s := strings.ToLower(strings.TrimSpace(input))
 	if s == "" {
 		return "", "", fmt.Errorf("empty model name")
@@ -108,6 +119,7 @@ func resolveModel(provider, input string) (id, warning string, err error) {
 }
 
 func supportedNames(provider string) string {
+	provider = modelCatalog(provider)
 	var names []string
 	for _, m := range supportedModels[provider] {
 		names = append(names, m.Name)

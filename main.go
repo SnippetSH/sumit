@@ -36,11 +36,12 @@ Usage:
 
 Long forms: --yes, --print, --verbose, --ext, --mode, --body, --context, --help.
 Options can go anywhere, e.g. sumit -e go -v or sumit -v -e go.
-  sumit key        choose a provider (Claude / OpenAI / OpenRouter) and set its key
+  sumit key        choose a provider (Claude / OpenAI / OpenRouter API, or an
+                   installed Claude / Codex CLI) and set its key
   sumit model      show the current provider and model
   sumit model M    set the model for the current provider
-                   by name: opus / fable / sonnet / haiku (Claude),
-                   astra / sol / terra / luna (OpenAI)
+                   by name: opus / fable / sonnet / haiku (Claude, Claude CLI),
+                   astra / sol / terra / luna (OpenAI); "default" lets a CLI pick
   sumit effort     show the current effort
   sumit effort E   set effort: low/medium/high (or l/m/h), xhigh, max
                    (default: ` + defaultEffort + `)
@@ -208,7 +209,7 @@ func run(o *options) error {
 	for {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		if !printOnly {
-			fmt.Fprintf(os.Stderr, "Generating commit message (%s, %s)...\n", cfg.model(), style)
+			fmt.Fprintf(os.Stderr, "Generating commit message (%s, %s)...\n", cfg.modelLabel(), style)
 		}
 		msg, err := generateMessage(ctx, cfg, sd, style, userContext)
 		cancel()
@@ -264,10 +265,18 @@ func runCommand(cfg *Config, args []string) error {
 	case "model":
 		p := cfg.provider()
 		if len(args) < 2 {
-			fmt.Printf("%s: %s\n", p.Label, cfg.model())
+			fmt.Printf("%s: %s\n", p.Label, cfg.modelLabel())
 			if names := supportedNames(p.ID); names != "" {
 				fmt.Printf("available: %s\n", names)
 			}
+			return nil
+		}
+		if p.isCLI() && strings.EqualFold(strings.TrimSpace(strings.Join(args[1:], " ")), "default") {
+			delete(cfg.Models, p.ID)
+			if err := saveConfig(cfg); err != nil {
+				return err
+			}
+			fmt.Fprintf(os.Stderr, "%s uses its own default model now (saved)\n", p.Label)
 			return nil
 		}
 		id, warning, err := resolveModel(p.ID, strings.Join(args[1:], " "))

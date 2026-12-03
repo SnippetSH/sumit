@@ -54,7 +54,7 @@ func resolveEffort(input string) (string, error) {
 }
 
 type Config struct {
-	Provider string            `json:"provider,omitempty"` // claude (default), openai, openrouter
+	Provider string            `json:"provider,omitempty"` // claude (default), openai, openrouter, claude-cli, codex-cli
 	Keys     map[string]string `json:"keys,omitempty"`     // provider -> API key
 	Models   map[string]string `json:"models,omitempty"`   // provider -> model
 	Effort   string            `json:"effort,omitempty"`
@@ -88,6 +88,14 @@ func (c *Config) model() string {
 		return m
 	}
 	return p.DefaultModel
+}
+
+// modelLabel is model() for display: a CLI with no model set uses its own default.
+func (c *Config) modelLabel() string {
+	if m := c.model(); m != "" {
+		return m
+	}
+	return "CLI default"
 }
 
 // staleModel returns the saved model if it is set but no longer supported.
@@ -196,15 +204,19 @@ func maskKey(key string) string {
 func chooseProvider(cfg *Config) (*Provider, error) {
 	current := cfg.provider()
 	fmt.Fprintln(os.Stderr, "Select an AI provider:")
-	for i, p := range providers {
+	for i := range providers {
+		p := &providers[i]
 		mark := ""
+		if p.cliPath() != "" {
+			mark += "  " + highlight("(detected)")
+		}
 		if p.ID == current.ID {
-			mark = "  (current)"
+			mark += "  (current)"
 		}
 		if cfg.Keys[p.ID] != "" {
 			mark += "  [key saved]"
 		}
-		fmt.Fprintf(os.Stderr, "  %d. %s%s\n", i+1, p.Label, mark)
+		fmt.Fprintf(os.Stderr, "  %d. %s%s\n", i+1, p.menuLabel(), mark)
 	}
 	def := 1
 	for i, p := range providers {
@@ -242,6 +254,9 @@ func setupKey(cfg *Config) error {
 	if err != nil {
 		return err
 	}
+	if p.isCLI() {
+		return useCLI(cfg, p)
+	}
 	old := cfg.Keys[p.ID]
 	fmt.Fprintf(os.Stderr, "\nGet your %s API key at %s\n", p.Label, p.KeyURL)
 	if old != "" {
@@ -272,8 +287,30 @@ func setupKey(cfg *Config) error {
 	return nil
 }
 
+// useCLI makes an installed AI CLI the active provider. It signs in with the
+// CLI's own login, so there is no key to ask for.
+func useCLI(cfg *Config, p *Provider) error {
+	path := p.cliPath()
+	if path == "" {
+		return fmt.Errorf("%s (`%s`) was not found on PATH: %s", p.Label, p.CLI, p.InstallHint)
+	}
+	cfg.Provider = p.ID
+	if err := saveConfig(cfg); err != nil {
+		return fmt.Errorf("saving config: %w", err)
+	}
+	fmt.Fprintf(os.Stderr, "\nUsing %s at %s (model: %s). Saved.\n", p.Label, path, cfg.modelLabel())
+	fmt.Fprintf(os.Stderr, "No API key needed: it uses the login of `%s` itself.\n", p.CLI)
+	return nil
+}
+
 // ensureAPIKey asks for a key on first run (or when the active provider has none).
 func ensureAPIKey(cfg *Config) error {
+	if p := cfg.provider(); p.isCLI() {
+		if p.cliPath() == "" {
+			return fmt.Errorf("%s (`%s`) was not found on PATH: %s, or run `sumit key` to pick another provider", p.Label, p.CLI, p.InstallHint)
+		}
+		return nil
+	}
 	if cfg.apiKey() != "" {
 		return nil
 	}

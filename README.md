@@ -8,7 +8,7 @@ upd: update user data fetch API
 
 Prefixes: `feat` / `new` / `upd` / `fix` / `refactor` / `del`. Prefer [Conventional Commits](#conventional-commits)? Use `-m conventional`.
 
-Works with **Claude** (default), **OpenAI**, or **OpenRouter**.
+Works with the **Claude** (default), **OpenAI** or **OpenRouter** API, or with the **Claude CLI** / **Codex CLI** you already have installed and logged in (no API key needed).
 
 ## Install
 
@@ -101,7 +101,7 @@ Files like `.env`, `.env.local`, `*.pem`, `*.key`, `id_rsa`, `credentials.json`,
 
 Add your own patterns with `sensitive` in the config.
 
-On first run (or whenever the selected provider has no key) it runs the `sumit key` flow below. Settings are saved to `%APPDATA%\sumit\config.json` (`~/.config/sumit/config.json` on Linux, `~/Library/Application Support/sumit/config.json` on macOS).
+On first run (or whenever the selected provider has no key, or its CLI is missing) it runs the `sumit key` flow below. Settings are saved to `%APPDATA%\sumit\config.json` (`~/.config/sumit/config.json` on Linux, `~/Library/Application Support/sumit/config.json` on macOS).
 
 | Command | What it does |
 |---|---|
@@ -166,22 +166,27 @@ feat(cli): add conventional commit mode
 ```
 > sumit key
 Select an AI provider:
-  1. Claude (Anthropic)  (current)  [key saved]
-  2. OpenAI (ChatGPT)
+  1. Claude (Anthropic) API  (current)  [key saved]
+  2. ChatGPT (OpenAI) API
   3. OpenRouter
+  4. Claude CLI  (detected)
+  5. Codex CLI
 Choice [1]: 2
-OpenAI (ChatGPT) API key (sk-...):
+ChatGPT (OpenAI) API key (sk-...):
 ```
 
 - Picking a provider also makes it the active one. Each provider keeps its own key, so switching back later only needs Enter at the key prompt to keep the saved key.
 - The key is typed at a hidden prompt. `sumit key <key>` is not accepted, so keys don't end up in your shell history.
 - Keys are checked by prefix: `sk-ant-` (Claude), `sk-` (OpenAI), `sk-or-` (OpenRouter).
+- `(detected)` (bold green in a color terminal) marks a CLI found on your `PATH`. See [Using an installed CLI](#using-an-installed-cli).
 
 | Provider | Supported models (first is default) |
 |---|---|
 | Claude | `claude-sonnet-5-5`, `claude-opus-5-5`, `claude-fable-5-2`, `claude-haiku-5-5` |
 | OpenAI | `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6-luna` |
 | OpenRouter | Any OpenRouter model ID, passed through as-is (default `anthropic/claude-sonnet-4.5`) |
+| Claude CLI | Same names as Claude; by default the CLI's own model |
+| Codex CLI | Any model ID Codex accepts, passed through as-is; by default the CLI's own model |
 
 For Claude and OpenAI, pick a model by name (case-insensitive):
 
@@ -198,6 +203,16 @@ warning: opus 4.8 is not supported; saved as claude-opus-5-5 (version 5.5)
 Just `claude` picks `sonnet`, and just `gpt` picks `sol`. Full IDs like `claude-sonnet-5-5` or `gpt-6.2-sol` work too. Any other name is rejected. `sumit model` with no name shows the current model and the available names.
 
 Each provider remembers its own model. If a saved model drops out of the supported list, sumit says so and uses the provider default. Effort is shared: on OpenRouter, `xhigh` and `max` are sent as `high`, and models that don't support reasoning effort just ignore it.
+
+### Using an installed CLI
+
+If [Claude Code](https://claude.com/claude-code) (`claude`) or [Codex](https://github.com/openai/codex) (`codex`) is installed and logged in, pick it in `sumit key`. sumit then runs it once per message instead of calling an API, so it uses that CLI's own login (a subscription or its key) and sumit stores no key.
+
+- sumit runs `claude -p` (no tools, no MCP servers, no saved session) or `codex exec` (read-only sandbox) in an empty temp folder, with the prompt on stdin. Your repo's `CLAUDE.md` / `AGENTS.md` are not loaded.
+- `sumit model opus` sets a model for the CLI; `sumit model default` goes back to the CLI's own default.
+- Effort is passed as `--effort` (Claude CLI) or `model_reasoning_effort` (Codex, where `max` is sent as `xhigh`).
+- A CLI is slower to start than an API call, and `-v` shows no token usage for it.
+- If the CLI is not on `PATH`, `sumit` says how to install it. If it fails (not logged in, for example), sumit shows its error.
 
 ## Config
 

@@ -59,9 +59,12 @@ func buildDiffPrompt(sd *StagedDiff) string {
 func generateMessage(ctx context.Context, cfg *Config, sd *StagedDiff, style msgStyle, userContext string) (string, error) {
 	var text string
 	var err error
-	if p := cfg.provider(); p.ID == "claude" {
+	switch p := cfg.provider(); {
+	case p.isCLI():
+		text, err = generateCLI(ctx, p, cfg, sd, style, userContext)
+	case p.ID == "claude":
 		text, err = generateClaude(ctx, cfg, sd, style, userContext)
-	} else {
+	default:
 		text, err = generateOpenAICompat(ctx, p, cfg, sd, style, userContext)
 	}
 	if err != nil {
