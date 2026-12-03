@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestResolveStyle(t *testing.T) {
 	tests := []struct {
@@ -66,5 +69,21 @@ func TestCleanMessage(t *testing.T) {
 		if got := cleanMessage(tt.in, tt.multiline); got != tt.want {
 			t.Errorf("cleanMessage(%q, %v) = %q, want %q", tt.in, tt.multiline, got, tt.want)
 		}
+	}
+}
+
+func TestBuildRequestPrompt(t *testing.T) {
+	conv := msgStyle{mode: modeConventional}
+	body := msgStyle{mode: modeConventional, body: true}
+	if got := buildRequestPrompt(conv, ""); got != finalInstruction(conv) {
+		t.Errorf("no context: got %q", got)
+	}
+	got := buildRequestPrompt(body, "  fixes #42  ")
+	if !strings.Contains(got, "<context>\nfixes #42\n</context>") || !strings.HasSuffix(got, finalInstruction(body)) {
+		t.Errorf("with context: got %q", got)
+	}
+	sd := &StagedDiff{Included: []string{"a.go"}, Diff: "+x"}
+	if full := buildUserPrompt(sd, body, ""); !strings.HasSuffix(full, finalInstruction(body)) {
+		t.Errorf("buildUserPrompt does not end with the mode's instruction: %q", full)
 	}
 }

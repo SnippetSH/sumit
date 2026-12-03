@@ -25,6 +25,11 @@ func TestParseArgs(t *testing.T) {
 		{[]string{"-m", "c", "-b"}, options{mode: modeConventional, body: true}},
 		{[]string{"--mode", "simple"}, options{mode: modeSimple}},
 		{[]string{"--no-body", "-m", "conventional"}, options{mode: modeConventional, noBody: true}},
+		{[]string{"-c", " fixes #42 ", "-v"}, options{context: "fixes #42", verbose: true}},
+		{[]string{"--context", "why: users hit -v by mistake", "model"}, options{context: "why: users hit -v by mistake", args: []string{"model"}}},
+		{[]string{"-c", "-fix the login timeout", "-v"}, options{context: "-fix the login timeout", verbose: true}},
+		{[]string{"--context=-v is text here"}, options{context: "-v is text here"}},
+		{[]string{"-m=c", "-e=go"}, options{mode: modeConventional, exts: []string{".go"}}},
 	}
 	for _, tt := range tests {
 		got, err := parseArgs(tt.argv)
@@ -49,6 +54,10 @@ func TestParseArgsErrors(t *testing.T) {
 		{"-e", "."},         // no usable extension
 		{"-m", "nope"},      // unknown mode
 		{"-m"},              // missing mode
+		{"-c"},              // missing context
+		{"-c", "  "},        // blank context
+		{"-c", "-v"},        // a known option is not taken as the context
+		{"-y=1"},            // flags take no value
 	} {
 		if o, err := parseArgs(argv); err == nil {
 			t.Errorf("parseArgs(%q): expected error, got %+v", argv, *o)

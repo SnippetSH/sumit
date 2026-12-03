@@ -14,7 +14,27 @@ import (
 // showUsage prints token usage per request (set by -v).
 var showUsage bool
 
-func buildUserPrompt(sd *StagedDiff, style msgStyle) string {
+// buildUserPrompt is the whole user message: the diff part, then the request.
+func buildUserPrompt(sd *StagedDiff, style msgStyle, userContext string) string {
+	return buildDiffPrompt(sd) + "\n" + buildRequestPrompt(style, userContext)
+}
+
+// buildRequestPrompt is the part of the user message that changes between
+// regenerations (the user's context and the final instruction), kept apart
+// from the diff so the diff can stay cached.
+func buildRequestPrompt(style msgStyle, userContext string) string {
+	var b strings.Builder
+	if c := strings.TrimSpace(userContext); c != "" {
+		b.WriteString("Context from the author (use it for intent, the reason behind the change, and wording; the diff is still the source of truth for what changed):\n<context>\n")
+		b.WriteString(c)
+		b.WriteString("\n</context>\n\n")
+	}
+	b.WriteString(finalInstruction(style))
+	return b.String()
+}
+
+// buildDiffPrompt lists the changed files and the diff.
+func buildDiffPrompt(sd *StagedDiff) string {
 	var b strings.Builder
 	b.WriteString("Changed files:\n")
 	for _, f := range sd.Included {
@@ -31,17 +51,18 @@ func buildUserPrompt(sd *StagedDiff, style msgStyle) string {
 		b.WriteString(sd.Diff)
 		b.WriteString("\n</diff>\n")
 	}
-	b.WriteString("\nWrite the commit message line.")
 	return b.String()
 }
 
-func generateMessage(ctx context.Context, cfg *Config, sd *StagedDiff, style msgStyle) (string, error) {
+// generateMessage asks the active provider for a message. userContext is
+// optional text from the user (-c, or `c` at the prompt).
+func generateMessage(ctx context.Context, cfg *Config, sd *StagedDiff, style msgStyle, userContext string) (string, error) {
 	var text string
 	var err error
 	if p := cfg.provider(); p.ID == "claude" {
-		text, err = generateClaude(ctx, cfg, sd, style)
+		text, err = generateClaude(ctx, cfg, sd, style, userContext)
 	} else {
-		text, err = generateOpenAICompat(ctx, p, cfg, sd, style)
+		text, err = generateOpenAICompat(ctx, p, cfg, sd, style, userContext)
 	}
 	if err != nil {
 		return "", err
@@ -53,7 +74,7 @@ func generateMessage(ctx context.Context, cfg *Config, sd *StagedDiff, style msg
 	return msg, nil
 }
 
-func generateClaude(ctx context.Context, cfg *Config, sd *StagedDiff, style msgStyle) (string, error) {
+func generateClaude(ctx context.Context, cfg *Config, sd *StagedDiff, style msgStyle, userContext string) (string, error) {
 	model, effort := cfg.model(), cfg.effort()
 	client := anthropic.NewClient(option.WithAPIKey(cfg.apiKey()))
 
@@ -62,14 +83,18 @@ func generateClaude(ctx context.Context, cfg *Config, sd *StagedDiff, style msgS
 		MaxTokens: 4000,
 		System:    []anthropic.BetaTextBlockParam{{Text: systemPromptFor(style)}},
 		Messages: []anthropic.BetaMessageParam{
-			anthropic.NewBetaUserMessage(anthropic.BetaContentBlockParamUnion{
-				OfText: &anthropic.BetaTextBlockParam{
-					Text: buildUserPrompt(sd, style),
-					// Cache system prompt + diff, so regenerating (`r`) within
-					// 5 minutes reads them from cache at a fraction of the price.
+			anthropic.NewBetaUserMessage(
+				anthropic.BetaContentBlockParamUnion{OfText: &anthropic.BetaTextBlockParam{
+					Text: buildDiffPrompt(sd),
+					// Cache system prompt + diff, so regenerating (`r`, or `c`
+					// with new context) within 5 minutes reads them from cache
+					// at a fraction of the price.
 					CacheControl: anthropic.NewBetaCacheControlEphemeralParam(),
-				},
-			}),
+				}},
+				anthropic.BetaContentBlockParamUnion{OfText: &anthropic.BetaTextBlockParam{
+					Text: buildRequestPrompt(style, userContext),
+				}},
+			),
 		},
 		OutputConfig: anthropic.BetaOutputConfigParam{Effort: anthropic.BetaOutputConfigEffort(effort)},
 	}

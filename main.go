@@ -29,10 +29,12 @@ Usage:
                    use Conventional Commits for this run: type(scope): subject
                    (-m simple for sumit's own style; short: -m c / -m s)
   sumit -b         also write a body under the header (conventional mode only)
+  sumit -c "text"  give the AI extra context: why, what it's for, an issue number
+                   (or press c at the commit prompt to add it and regenerate)
   sumit --no-body  header only, even when ` + "`sumit body on`" + ` is saved
   sumit -h         show this help
 
-Long forms: --yes, --print, --verbose, --ext, --mode, --body, --help.
+Long forms: --yes, --print, --verbose, --ext, --mode, --body, --context, --help.
 Options can go anywhere, e.g. sumit -e go -v or sumit -v -e go.
   sumit key        choose a provider (Claude / OpenAI / OpenRouter) and set its key
   sumit model      show the current provider and model
@@ -60,6 +62,7 @@ type options struct {
 	yes, printOnly, verbose, help, version bool
 	body, noBody                           bool
 	mode                                   string // "" when -m was not given
+	context                                string // -c: extra context for the AI
 	exts                                   []string
 	args                                   []string // subcommand and its arguments
 }
@@ -76,6 +79,7 @@ func parseArgs(argv []string) (*options, error) {
 	p.Add("--mode", ezarg.Short("-m"), ezarg.Arg("<simple|conventional>"), ezarg.Help("message style for this run"))
 	p.Add("--body", ezarg.Short("-b"), ezarg.Flag(), ezarg.Help("add a body (conventional mode)"))
 	p.Add("--no-body", ezarg.Flag(), ezarg.Help("header only, even if `sumit body on` is saved"))
+	p.Add("--context", ezarg.Short("-c"), ezarg.Arg("<text>"), ezarg.Help("extra context for the AI, e.g. -c \"fixes #42\""))
 	p.Add("--help", ezarg.Short("-h"), ezarg.Flag(), ezarg.Help("show help"))
 	p.Add("--version", ezarg.Short("-version"), ezarg.Flag(), ezarg.Help("show the version"))
 
@@ -92,6 +96,17 @@ func parseArgs(argv []string) (*options, error) {
 	o.version, _ = a.Bool("version")
 	o.body, _ = a.Bool("body")
 	o.noBody, _ = a.Bool("no-body")
+
+	c, err := a.String("context")
+	switch {
+	case errors.Is(err, ezarg.ErrNotSet):
+	case err != nil:
+		return nil, err
+	default:
+		if o.context = strings.TrimSpace(c); o.context == "" {
+			return nil, errors.New(`-c needs some text, e.g. -c "fixes the login timeout"`)
+		}
+	}
 
 	mode, err := a.String("mode")
 	switch {
@@ -189,12 +204,13 @@ func run(o *options) error {
 		fmt.Fprintf(os.Stderr, "Saved model %s is no longer supported; using %s (change with `sumit model`)\n", old, cfg.model())
 	}
 
+	userContext := o.context
 	for {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		if !printOnly {
 			fmt.Fprintf(os.Stderr, "Generating commit message (%s, %s)...\n", cfg.model(), style)
 		}
-		msg, err := generateMessage(ctx, cfg, sd, style)
+		msg, err := generateMessage(ctx, cfg, sd, style, userContext)
 		cancel()
 		if err != nil {
 			return err
@@ -209,11 +225,14 @@ func run(o *options) error {
 			return commit(msg)
 		}
 
-		fmt.Fprint(os.Stderr, "Commit? [Y]es / [r]egenerate / [e]dit / [n]o: ")
+		fmt.Fprint(os.Stderr, "Commit? [Y]es / [r]egenerate / [c]ontext / [e]dit / [n]o: ")
 		switch strings.ToLower(readLine()) {
 		case "", "y", "yes":
 			return commit(msg)
 		case "r":
+			continue
+		case "c":
+			userContext = askContext(userContext)
 			continue
 		case "e":
 			if strings.Contains(msg, "\n") {
@@ -470,6 +489,25 @@ func printSensitive(files []string) {
 	fmt.Fprintln(os.Stderr, "\nWarning: these files may hold secrets (their content is never sent to the AI):")
 	for _, f := range files {
 		fmt.Fprintln(os.Stderr, "  ! "+f)
+	}
+}
+
+// askContext asks for context to regenerate with. Enter keeps the current
+// context, "-" clears it.
+func askContext(current string) string {
+	if current != "" {
+		fmt.Fprintf(os.Stderr, "Current context: %s\n", current)
+		fmt.Fprint(os.Stderr, "Context (Enter to keep, - to clear): ")
+	} else {
+		fmt.Fprint(os.Stderr, "Context (why, what it's for, issue number, ...): ")
+	}
+	switch ans := readLine(); ans {
+	case "":
+		return current
+	case "-":
+		return ""
+	default:
+		return ans
 	}
 }
 

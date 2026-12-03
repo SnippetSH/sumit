@@ -37,12 +37,12 @@ func compatEffort(e string) string {
 	return e
 }
 
-func generateOpenAICompat(ctx context.Context, p *Provider, cfg *Config, sd *StagedDiff, style msgStyle) (string, error) {
+func generateOpenAICompat(ctx context.Context, p *Provider, cfg *Config, sd *StagedDiff, style msgStyle, userContext string) (string, error) {
 	body := map[string]any{
 		"model": cfg.model(),
 		"messages": []chatMessage{
 			{Role: "system", Content: systemPromptFor(style)},
-			{Role: "user", Content: buildUserPrompt(sd, style)},
+			{Role: "user", Content: buildUserPrompt(sd, style, userContext)},
 		},
 	}
 	effort := compatEffort(cfg.effort())

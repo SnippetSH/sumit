@@ -3,8 +3,9 @@ module sumit
 go 1.27.4
 
 require (
-	github.com/SnippetSH/ezarg v0.1.5
+	github.com/SnippetSH/ezarg v0.2.1
 	github.com/anthropics/anthropic-sdk-go/v2 v2.17.0
+	golang.org/x/sys v0.50.0
 	golang.org/x/term v0.48.0
 )
 
@@ -28,5 +29,4 @@ require (
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.yaml.in/yaml/v4 v4.0.0-rc.2 // indirect
 	golang.org/x/sync v0.16.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
 )
