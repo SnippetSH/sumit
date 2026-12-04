@@ -68,6 +68,7 @@ Options can go anywhere, e.g. sumit -e go -v or sumit -v -e go.
                    (Windows: %LOCALAPPDATA%\Programs\sumit, others: ~/.local/bin)
   sumit uninstall  remove that copy and the PATH entry
   sumit version    show the sumit version (also --version)
+  sumit --location show where the sumit you are running is installed
 
 Settings are saved and used for later runs.
 `
@@ -75,6 +76,7 @@ Settings are saved and used for later runs.
 // options holds the parsed command line: flags plus the subcommand words.
 type options struct {
 	yes, printOnly, verbose, help, version bool
+	location                               bool // --location: print the running binary's path
 	body, noBody                           bool
 	mode                                   string // "" when -m was not given
 	context                                string // -c: extra context for the AI
@@ -97,6 +99,7 @@ func parseArgs(argv []string) (*options, error) {
 	p.Add("--context", ezarg.Short("-c"), ezarg.Arg("<text>"), ezarg.Help("extra context for the AI, e.g. -c \"fixes #42\""))
 	p.Add("--help", ezarg.Short("-h"), ezarg.Flag(), ezarg.Help("show help"))
 	p.Add("--version", ezarg.Short("-version"), ezarg.Flag(), ezarg.Help("show the version"))
+	p.Add("--location", ezarg.Flag(), ezarg.Help("show where this sumit is installed"))
 
 	a, err := p.Parse(argv)
 	if err != nil {
@@ -109,6 +112,7 @@ func parseArgs(argv []string) (*options, error) {
 	o.verbose, _ = a.Bool("verbose")
 	o.help, _ = a.Bool("help")
 	o.version, _ = a.Bool("version")
+	o.location, _ = a.Bool("location")
 	o.body, _ = a.Bool("body")
 	o.noBody, _ = a.Bool("no-body")
 
@@ -160,6 +164,14 @@ func main() {
 		return
 	case o.version:
 		fmt.Println("sumit", version)
+		return
+	case o.location:
+		p, err := executablePath()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "sumit:", err)
+			os.Exit(1)
+		}
+		fmt.Println(p)
 		return
 	}
 

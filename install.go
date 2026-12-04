@@ -14,13 +14,23 @@ import (
 // admin rights. The OS-specific parts (where the folder is, how PATH is
 // changed) live in install_windows.go and install_other.go.
 
-func runInstall() error {
+// executablePath is the full path of the running sumit, with symlinks
+// resolved so it names the real file.
+func executablePath() (string, error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return err
+		return "", err
 	}
 	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = resolved
+	}
+	return exe, nil
+}
+
+func runInstall() error {
+	exe, err := executablePath()
+	if err != nil {
+		return err
 	}
 	dir, err := installDir()
 	if err != nil {

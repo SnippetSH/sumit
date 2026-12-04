@@ -133,6 +133,7 @@ Run `git add -A` and generate a commit message? [Y/n]:
 | `sumit install` | sumit을 사용자 bin 폴더에 복사하고 `PATH`에 추가 (설치 참고) |
 | `sumit uninstall` | bin 폴더의 복사본과 `PATH` 항목 제거 |
 | `sumit version` / `--version` | 버전 출력 |
+| `sumit --location` | 지금 실행 중인 sumit이 설치된 위치(실행 파일 전체 경로) 출력 |
 | `sumit -h` / `--help` | 사용법 표시 |
 
 옵션은 명령을 위치와 관계없이 자유롭게 조합할 수 있습니다: `sumit -v -e rs,py`, `sumit -e go -p`. 대부분의 설정은 저장되어 다음 실행에도 쓰입니다.

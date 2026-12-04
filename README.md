@@ -129,6 +129,7 @@ On first run (or whenever the selected provider has no key, or its CLI is missin
 | `sumit install` | Copy sumit to your user bin folder and put it on `PATH` (see Install) |
 | `sumit uninstall` | Remove that copy and the `PATH` entry |
 | `sumit version` / `--version` | Print the version |
+| `sumit --location` | Print where the sumit you are running is installed (full path of the executable) |
 | `sumit -h` / `--help` | Show usage |
 
 Options can go before or after a command and combine freely: `sumit -v -e rs,py`, `sumit -e go -p`. Every setting is saved and used on later runs.

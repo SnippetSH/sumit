@@ -22,6 +22,7 @@ func TestParseArgs(t *testing.T) {
 		{[]string{"-h"}, options{help: true}},
 		{[]string{"--version"}, options{version: true}},
 		{[]string{"-version"}, options{version: true}},
+		{[]string{"--location"}, options{location: true}},
 		{[]string{"-m", "c", "-b"}, options{mode: modeConventional, body: true}},
 		{[]string{"--mode", "simple"}, options{mode: modeSimple}},
 		{[]string{"--no-body", "-m", "conventional"}, options{mode: modeConventional, noBody: true}},
