@@ -1,4 +1,4 @@
-package main
+package git
 
 import (
 	"os"
@@ -10,12 +10,12 @@ import (
 )
 
 func TestParseExts(t *testing.T) {
-	got := parseExts("rs, .PY  go,,")
+	got := ParseExts("rs, .PY  go,,")
 	want := []string{".rs", ".py", ".go"}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("parseExts = %v, want %v", got, want)
+		t.Fatalf("ParseExts = %v, want %v", got, want)
 	}
-	if parseExts(" , ") != nil {
+	if ParseExts(" , ") != nil {
 		t.Fatal("empty spec should give no extensions")
 	}
 }
@@ -74,7 +74,7 @@ func TestTopPathspecs(t *testing.T) {
 	}
 }
 
-// collectStagedDiff must send the same diff from a subdirectory as from the
+// CollectStagedDiff must send the same diff from a subdirectory as from the
 // repo root, and must never send the content of secret-looking files.
 func TestCollectStagedDiffFromSubdir(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
@@ -107,7 +107,7 @@ func TestCollectStagedDiffFromSubdir(t *testing.T) {
 
 	for _, dir := range []string{root, filepath.Join(root, "sub")} {
 		t.Chdir(dir)
-		sd, err := collectStagedDiff(nil, nil, nil)
+		sd, err := CollectStagedDiff(nil, nil, nil)
 		if err != nil {
 			t.Fatalf("from %s: %v", dir, err)
 		}

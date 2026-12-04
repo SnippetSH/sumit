@@ -1,8 +1,10 @@
-package main
+package ai
 
 import (
 	"strings"
 	"testing"
+
+	"sumit/internal/git"
 )
 
 func TestResolveStyle(t *testing.T) {
@@ -11,24 +13,24 @@ func TestResolveStyle(t *testing.T) {
 		cfg          Config
 		mode         string
 		body, noBody bool
-		want         msgStyle
+		want         Style
 		wantErr      bool
 	}{
-		{name: "default", want: msgStyle{mode: modeSimple}},
-		{name: "flag conventional", mode: modeConventional, want: msgStyle{mode: modeConventional}},
-		{name: "flag body", mode: modeConventional, body: true, want: msgStyle{mode: modeConventional, body: true}},
+		{name: "default", want: Style{mode: ModeSimple}},
+		{name: "flag conventional", mode: ModeConventional, want: Style{mode: ModeConventional}},
+		{name: "flag body", mode: ModeConventional, body: true, want: Style{mode: ModeConventional, body: true}},
 		{name: "body in simple mode", body: true, wantErr: true},
-		{name: "body and no-body", mode: modeConventional, body: true, noBody: true, wantErr: true},
-		{name: "saved conventional", cfg: Config{Mode: "conventional"}, want: msgStyle{mode: modeConventional}},
-		{name: "saved body", cfg: Config{Mode: "conventional", Body: true}, want: msgStyle{mode: modeConventional, body: true}},
-		{name: "saved body, no-body flag", cfg: Config{Mode: "conventional", Body: true}, noBody: true, want: msgStyle{mode: modeConventional}},
-		{name: "saved body ignored in simple", cfg: Config{Body: true}, want: msgStyle{mode: modeSimple}},
-		{name: "saved body, -m simple", cfg: Config{Mode: "conventional", Body: true}, mode: modeSimple, want: msgStyle{mode: modeSimple}},
-		{name: "saved body, -m conventional", cfg: Config{Body: true}, mode: modeConventional, want: msgStyle{mode: modeConventional, body: true}},
-		{name: "bad saved mode", cfg: Config{Mode: "weird"}, want: msgStyle{mode: modeSimple}},
+		{name: "body and no-body", mode: ModeConventional, body: true, noBody: true, wantErr: true},
+		{name: "saved conventional", cfg: Config{Mode: "conventional"}, want: Style{mode: ModeConventional}},
+		{name: "saved body", cfg: Config{Mode: "conventional", Body: true}, want: Style{mode: ModeConventional, body: true}},
+		{name: "saved body, no-body flag", cfg: Config{Mode: "conventional", Body: true}, noBody: true, want: Style{mode: ModeConventional}},
+		{name: "saved body ignored in simple", cfg: Config{Body: true}, want: Style{mode: ModeSimple}},
+		{name: "saved body, -m simple", cfg: Config{Mode: "conventional", Body: true}, mode: ModeSimple, want: Style{mode: ModeSimple}},
+		{name: "saved body, -m conventional", cfg: Config{Body: true}, mode: ModeConventional, want: Style{mode: ModeConventional, body: true}},
+		{name: "bad saved mode", cfg: Config{Mode: "weird"}, want: Style{mode: ModeSimple}},
 	}
 	for _, tt := range tests {
-		got, err := resolveStyle(&tt.cfg, tt.mode, tt.body, tt.noBody)
+		got, err := ResolveStyle(&tt.cfg, tt.mode, tt.body, tt.noBody)
 		if tt.wantErr {
 			if err == nil {
 				t.Errorf("%s: expected error, got %+v", tt.name, got)
@@ -42,13 +44,13 @@ func TestResolveStyle(t *testing.T) {
 }
 
 func TestResolveMode(t *testing.T) {
-	for in, want := range map[string]string{"c": modeConventional, "CC": modeConventional, "conventional": modeConventional, "s": modeSimple, "simple": modeSimple} {
-		if got, err := resolveMode(in); err != nil || got != want {
-			t.Errorf("resolveMode(%q) = %q, %v; want %q", in, got, err, want)
+	for in, want := range map[string]string{"c": ModeConventional, "CC": ModeConventional, "conventional": ModeConventional, "s": ModeSimple, "simple": ModeSimple} {
+		if got, err := ResolveMode(in); err != nil || got != want {
+			t.Errorf("ResolveMode(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
-	if _, err := resolveMode("x"); err == nil {
-		t.Error(`resolveMode("x"): expected error`)
+	if _, err := ResolveMode("x"); err == nil {
+		t.Error(`ResolveMode("x"): expected error`)
 	}
 }
 
@@ -73,8 +75,8 @@ func TestCleanMessage(t *testing.T) {
 }
 
 func TestBuildRequestPrompt(t *testing.T) {
-	conv := msgStyle{mode: modeConventional}
-	body := msgStyle{mode: modeConventional, body: true}
+	conv := Style{mode: ModeConventional}
+	body := Style{mode: ModeConventional, body: true}
 	if got := buildRequestPrompt(conv, ""); got != finalInstruction(conv) {
 		t.Errorf("no context: got %q", got)
 	}
@@ -82,7 +84,7 @@ func TestBuildRequestPrompt(t *testing.T) {
 	if !strings.Contains(got, "<context>\nfixes #42\n</context>") || !strings.HasSuffix(got, finalInstruction(body)) {
 		t.Errorf("with context: got %q", got)
 	}
-	sd := &StagedDiff{Included: []string{"a.go"}, Diff: "+x"}
+	sd := &git.StagedDiff{Included: []string{"a.go"}, Diff: "+x"}
 	if full := buildUserPrompt(sd, body, ""); !strings.HasSuffix(full, finalInstruction(body)) {
 		t.Errorf("buildUserPrompt does not end with the mode's instruction: %q", full)
 	}

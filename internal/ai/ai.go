@@ -1,4 +1,4 @@
-package main
+package ai
 
 import (
 	"context"
@@ -9,20 +9,22 @@ import (
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
+
+	"sumit/internal/git"
 )
 
-// showUsage prints token usage per request (set by -v).
-var showUsage bool
+// ShowUsage prints token usage per request (set by -v).
+var ShowUsage bool
 
 // buildUserPrompt is the whole user message: the diff part, then the request.
-func buildUserPrompt(sd *StagedDiff, style msgStyle, userContext string) string {
+func buildUserPrompt(sd *git.StagedDiff, style Style, userContext string) string {
 	return buildDiffPrompt(sd) + "\n" + buildRequestPrompt(style, userContext)
 }
 
 // buildRequestPrompt is the part of the user message that changes between
 // regenerations (the user's context and the final instruction), kept apart
 // from the diff so the diff can stay cached.
-func buildRequestPrompt(style msgStyle, userContext string) string {
+func buildRequestPrompt(style Style, userContext string) string {
 	var b strings.Builder
 	if c := strings.TrimSpace(userContext); c != "" {
 		b.WriteString("Context from the author (use it for intent, the reason behind the change, and wording; the diff is still the source of truth for what changed):\n<context>\n")
@@ -34,7 +36,7 @@ func buildRequestPrompt(style msgStyle, userContext string) string {
 }
 
 // buildDiffPrompt lists the changed files and the diff.
-func buildDiffPrompt(sd *StagedDiff) string {
+func buildDiffPrompt(sd *git.StagedDiff) string {
 	var b strings.Builder
 	b.WriteString("Changed files:\n")
 	for _, f := range sd.Included {
@@ -54,13 +56,13 @@ func buildDiffPrompt(sd *StagedDiff) string {
 	return b.String()
 }
 
-// generateMessage asks the active provider for a message. userContext is
+// GenerateMessage asks the active provider for a message. userContext is
 // optional text from the user (-c, or `c` at the prompt).
-func generateMessage(ctx context.Context, cfg *Config, sd *StagedDiff, style msgStyle, userContext string) (string, error) {
+func GenerateMessage(ctx context.Context, cfg *Config, sd *git.StagedDiff, style Style, userContext string) (string, error) {
 	var text string
 	var err error
-	switch p := cfg.provider(); {
-	case p.isCLI():
+	switch p := cfg.ActiveProvider(); {
+	case p.IsCLI():
 		text, err = generateCLI(ctx, p, cfg, sd, style, userContext)
 	case p.ID == "claude":
 		text, err = generateClaude(ctx, cfg, sd, style, userContext)
@@ -77,9 +79,9 @@ func generateMessage(ctx context.Context, cfg *Config, sd *StagedDiff, style msg
 	return msg, nil
 }
 
-func generateClaude(ctx context.Context, cfg *Config, sd *StagedDiff, style msgStyle, userContext string) (string, error) {
-	model, effort := cfg.model(), cfg.effort()
-	client := anthropic.NewClient(option.WithAPIKey(cfg.apiKey()))
+func generateClaude(ctx context.Context, cfg *Config, sd *git.StagedDiff, style Style, userContext string) (string, error) {
+	model, effort := cfg.Model(), cfg.EffortLevel()
+	client := anthropic.NewClient(option.WithAPIKey(cfg.APIKey()))
 
 	params := anthropic.BetaMessageNewParams{
 		Model:     anthropic.Model(model),
@@ -120,7 +122,7 @@ func generateClaude(ctx context.Context, cfg *Config, sd *StagedDiff, style msgS
 		}
 		return "", err
 	}
-	if showUsage {
+	if ShowUsage {
 		u := resp.Usage
 		fmt.Fprintf(os.Stderr, "  tokens: input %d (cache write %d, cache read %d), output %d\n",
 			u.InputTokens, u.CacheCreationInputTokens, u.CacheReadInputTokens, u.OutputTokens)

@@ -1,4 +1,4 @@
-package main
+package ai
 
 import (
 	"bytes"
@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"sumit/internal/git"
 )
 
 // OpenAI and OpenRouter both speak the OpenAI Chat Completions format.
@@ -37,15 +39,15 @@ func compatEffort(e string) string {
 	return e
 }
 
-func generateOpenAICompat(ctx context.Context, p *Provider, cfg *Config, sd *StagedDiff, style msgStyle, userContext string) (string, error) {
+func generateOpenAICompat(ctx context.Context, p *Provider, cfg *Config, sd *git.StagedDiff, style Style, userContext string) (string, error) {
 	body := map[string]any{
-		"model": cfg.model(),
+		"model": cfg.Model(),
 		"messages": []chatMessage{
 			{Role: "system", Content: systemPromptFor(style)},
 			{Role: "user", Content: buildUserPrompt(sd, style, userContext)},
 		},
 	}
-	effort := compatEffort(cfg.effort())
+	effort := compatEffort(cfg.EffortLevel())
 	if p.ID == "openrouter" {
 		body["max_tokens"] = 4000
 		// OpenRouter normalizes this across models and ignores it where unsupported.
@@ -55,11 +57,11 @@ func generateOpenAICompat(ctx context.Context, p *Provider, cfg *Config, sd *Sta
 		body["reasoning_effort"] = effort
 	}
 
-	text, status, err := postChat(ctx, p, cfg.apiKey(), body)
+	text, status, err := postChat(ctx, p, cfg.APIKey(), body)
 	// Non-reasoning OpenAI models (e.g. gpt-4o) reject reasoning_effort: retry without it.
 	if err != nil && status == 400 && strings.Contains(err.Error(), "reasoning_effort") {
 		delete(body, "reasoning_effort")
-		text, status, err = postChat(ctx, p, cfg.apiKey(), body)
+		text, status, err = postChat(ctx, p, cfg.APIKey(), body)
 	}
 	if err != nil {
 		switch status {

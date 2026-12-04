@@ -1,4 +1,4 @@
-package main
+package ai
 
 import (
 	"errors"
@@ -8,31 +8,31 @@ import (
 
 // Message modes.
 const (
-	modeSimple       = "simple"       // sumit's own one-line `upd: ...` style
-	modeConventional = "conventional" // Conventional Commits: type(scope): subject
+	ModeSimple       = "simple"       // sumit's own one-line `upd: ...` style
+	ModeConventional = "conventional" // Conventional Commits: type(scope): subject
 )
 
-const defaultMode = modeSimple
+const defaultMode = ModeSimple
 
-// msgStyle is what kind of message to ask the model for.
-type msgStyle struct {
-	mode string // modeSimple or modeConventional
+// Style is what kind of message to ask the model for.
+type Style struct {
+	mode string // ModeSimple or ModeConventional
 	body bool   // add a body under the header (conventional only)
 }
 
-// resolveMode accepts simple/conventional and short forms.
-func resolveMode(input string) (string, error) {
+// ResolveMode accepts simple/conventional and short forms.
+func ResolveMode(input string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(input)) {
 	case "s", "simple", "default":
-		return modeSimple, nil
+		return ModeSimple, nil
 	case "c", "cc", "conv", "conventional":
-		return modeConventional, nil
+		return ModeConventional, nil
 	}
 	return "", fmt.Errorf("unrecognized mode %q (use simple or conventional, or s/c)", input)
 }
 
-// resolveOnOff accepts on/off and the usual yes/no spellings.
-func resolveOnOff(input string) (bool, error) {
+// ResolveOnOff accepts on/off and the usual yes/no spellings.
+func ResolveOnOff(input string) (bool, error) {
 	switch strings.ToLower(strings.TrimSpace(input)) {
 	case "on", "true", "yes", "y", "1":
 		return true, nil
@@ -42,25 +42,26 @@ func resolveOnOff(input string) (bool, error) {
 	return false, fmt.Errorf("expected on or off, got %q", input)
 }
 
-// resolveStyle combines the saved settings with this run's flags.
+// ResolveStyle combines the saved settings with this run's flags.
 // mode is "" when -m was not given; body/noBody are -b / --no-body.
-func resolveStyle(cfg *Config, mode string, body, noBody bool) (msgStyle, error) {
-	s := msgStyle{mode: cfg.mode()}
+func ResolveStyle(cfg *Config, mode string, body, noBody bool) (Style, error) {
+	s := Style{mode: cfg.MessageMode()}
 	if mode != "" {
 		s.mode = mode
 	}
 	if body && noBody {
 		return s, errors.New("--body and --no-body cannot be used together")
 	}
-	if body && s.mode != modeConventional {
+	if body && s.mode != ModeConventional {
 		return s, errors.New("--body only works in conventional mode (add -m conventional, or run `sumit mode conventional`)")
 	}
 	// The saved "always body" setting only applies in conventional mode.
-	s.body = s.mode == modeConventional && (body || (cfg.Body && !noBody))
+	s.body = s.mode == ModeConventional && (body || (cfg.Body && !noBody))
 	return s, nil
 }
 
-func (s msgStyle) String() string {
+// String is the style as shown to the user: "conventional + body".
+func (s Style) String() string {
 	if s.body {
 		return s.mode + " + body"
 	}
@@ -135,22 +136,22 @@ Body rules:
 Footer (only when it applies, otherwise leave it out):
 - "BREAKING CHANGE: <what breaks and how to migrate>" for a breaking change (also mark the header with "!").`
 
-func systemPromptFor(s msgStyle) string {
+func systemPromptFor(s Style) string {
 	switch {
-	case s.mode == modeConventional && s.body:
+	case s.mode == ModeConventional && s.body:
 		return conventionalBodyPrompt
-	case s.mode == modeConventional:
+	case s.mode == ModeConventional:
 		return conventionalPrompt
 	}
 	return simplePrompt
 }
 
 // finalInstruction is the last line of the user prompt.
-func finalInstruction(s msgStyle) string {
+func finalInstruction(s Style) string {
 	switch {
-	case s.mode == modeConventional && s.body:
+	case s.mode == ModeConventional && s.body:
 		return "Write the commit message (header, blank line, body)."
-	case s.mode == modeConventional:
+	case s.mode == ModeConventional:
 		return "Write the commit message header line."
 	}
 	return "Write the commit message line."

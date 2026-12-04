@@ -1,8 +1,10 @@
-package main
+package app
 
 import (
 	"reflect"
 	"testing"
+
+	"sumit/internal/ai"
 )
 
 func TestParseArgs(t *testing.T) {
@@ -23,14 +25,14 @@ func TestParseArgs(t *testing.T) {
 		{[]string{"--version"}, options{version: true}},
 		{[]string{"-version"}, options{version: true}},
 		{[]string{"--location"}, options{location: true}},
-		{[]string{"-m", "c", "-b"}, options{mode: modeConventional, body: true}},
-		{[]string{"--mode", "simple"}, options{mode: modeSimple}},
-		{[]string{"--no-body", "-m", "conventional"}, options{mode: modeConventional, noBody: true}},
+		{[]string{"-m", "c", "-b"}, options{mode: ai.ModeConventional, body: true}},
+		{[]string{"--mode", "simple"}, options{mode: ai.ModeSimple}},
+		{[]string{"--no-body", "-m", "conventional"}, options{mode: ai.ModeConventional, noBody: true}},
 		{[]string{"-c", " fixes #42 ", "-v"}, options{context: "fixes #42", verbose: true}},
 		{[]string{"--context", "why: users hit -v by mistake", "model"}, options{context: "why: users hit -v by mistake", args: []string{"model"}}},
 		{[]string{"-c", "-fix the login timeout", "-v"}, options{context: "-fix the login timeout", verbose: true}},
 		{[]string{"--context=-v is text here"}, options{context: "-v is text here"}},
-		{[]string{"-m=c", "-e=go"}, options{mode: modeConventional, exts: []string{".go"}}},
+		{[]string{"-m=c", "-e=go"}, options{mode: ai.ModeConventional, exts: []string{".go"}}},
 	}
 	for _, tt := range tests {
 		got, err := parseArgs(tt.argv)

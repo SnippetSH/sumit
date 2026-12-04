@@ -1,4 +1,4 @@
-package main
+package ai
 
 import "testing"
 
@@ -31,9 +31,9 @@ func TestResolveModel(t *testing.T) {
 		{"openai", "GPT", "gpt-6.2-sol", false},
 	}
 	for _, c := range ok {
-		got, warning, err := resolveModel(c.provider, c.in)
+		got, warning, err := ResolveModel(c.provider, c.in)
 		if err != nil || got != c.want || (warning != "") != c.warn {
-			t.Errorf("resolveModel(%s, %q) = %q, warn=%q, %v; want %q, warn=%v",
+			t.Errorf("ResolveModel(%s, %q) = %q, warn=%q, %v; want %q, warn=%v",
 				c.provider, c.in, got, warning, err, c.want, c.warn)
 		}
 	}
@@ -51,15 +51,15 @@ func TestResolveModel(t *testing.T) {
 		{"openai", "astra sol"},  // two names
 	}
 	for _, c := range bad {
-		if got, _, err := resolveModel(c.provider, c.in); err == nil {
-			t.Errorf("resolveModel(%s, %q) = %q; want error", c.provider, c.in, got)
+		if got, _, err := ResolveModel(c.provider, c.in); err == nil {
+			t.Errorf("ResolveModel(%s, %q) = %q; want error", c.provider, c.in, got)
 		}
 	}
 }
 
 func TestStaleModelFallsBack(t *testing.T) {
 	cfg := &Config{Provider: "openai", Models: map[string]string{"openai": "gpt-5"}}
-	if cfg.model() != "gpt-6.2-sol" || cfg.staleModel() != "gpt-5" {
-		t.Errorf("model=%q stale=%q", cfg.model(), cfg.staleModel())
+	if cfg.Model() != "gpt-6.2-sol" || cfg.StaleModel() != "gpt-5" {
+		t.Errorf("model=%q stale=%q", cfg.Model(), cfg.StaleModel())
 	}
 }

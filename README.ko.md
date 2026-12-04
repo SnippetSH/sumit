@@ -238,7 +238,7 @@ warning: opus 4.8 is not supported; saved as claude-opus-5-5 (version 5.5)
 }
 ```
 
-`ignore`와 `sensitive`는 [diff.go](diff.go)의 기본 목록에 더해집니다. `/`로 끝나는 패턴은 트리 어디에 있든 그 디렉터리를 제외하고, `/`가 들어 있는 패턴은 전체 경로와 비교하며, 나머지는 파일 이름과 비교합니다.
+`ignore`와 `sensitive`는 [internal/git/diff.go](internal/git/diff.go)의 기본 목록에 더해집니다. `/`로 끝나는 패턴은 트리 어디에 있든 그 디렉터리를 제외하고, `/`가 들어 있는 패턴은 전체 경로와 비교하며, 나머지는 파일 이름과 비교합니다.
 
 Claude에서는 시스템 프롬프트와 diff를 프롬프트 캐싱으로 보내므로, 5분 안에 `r`(다시 만들기)을 누르면 캐시에서 읽어 일반 입력 가격의 일부만 냅니다(Sonnet 5.5와 Opus 5.5에서 1/20). 첫 요청은 캐시를 쓰느라 입력 비용이 25% 정도 더 들어서, 한 번이라도 다시 만들면 이득입니다. 아주 작은 diff는 모델의 최소 캐시 크기보다 작아서 캐시 없이 보냅니다. `sumit -v`는 `cache write` / `cache read` 토큰 수를 보여 주므로 캐시가 동작하는지 확인할 수 있습니다.
 

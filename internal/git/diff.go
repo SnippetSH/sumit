@@ -1,4 +1,6 @@
-package main
+// Package git reads and changes the repository through the git command: the
+// staged diff sumit sends to the AI, staging helpers, and the commit itself.
+package git
 
 import (
 	"bytes"
@@ -61,8 +63,8 @@ func isSensitive(file string, extra []string) bool {
 	return isIgnored(file, defaultSensitive) || isIgnored(file, extra)
 }
 
-// sensitiveOf returns the files in list that look like they hold secrets.
-func sensitiveOf(files, extra []string) []string {
+// SensitiveOf returns the files in list that look like they hold secrets.
+func SensitiveOf(files, extra []string) []string {
 	var out []string
 	for _, f := range files {
 		if isSensitive(f, extra) {
@@ -101,8 +103,8 @@ func isIgnored(file string, patterns []string) bool {
 	return false
 }
 
-// parseExts turns "rs,py" / ".rs .py" into lowercase ".rs", ".py".
-func parseExts(spec string) []string {
+// ParseExts turns "rs,py" / ".rs .py" into lowercase ".rs", ".py".
+func ParseExts(spec string) []string {
 	var exts []string
 	for _, e := range strings.FieldsFunc(spec, func(r rune) bool { return r == ',' || r == ' ' }) {
 		e = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(e), "."))
@@ -124,7 +126,9 @@ func hasExt(file string, exts []string) bool {
 	return false
 }
 
-func git(args ...string) (string, error) {
+// Run runs git with args and returns its output. On failure the error
+// carries what git printed.
+func Run(args ...string) (string, error) {
 	cmd := exec.Command("git", args...)
 	var out, stderr bytes.Buffer
 	cmd.Stdout = &out
@@ -139,6 +143,8 @@ func git(args ...string) (string, error) {
 	return out.String(), nil
 }
 
+// StagedDiff is what is staged, split into what is sent to the AI and what
+// is only named.
 type StagedDiff struct {
 	Included  []string // files whose diff is sent
 	Skipped   []string // staged files filtered out (sent by name only)
@@ -150,7 +156,8 @@ type StagedDiff struct {
 	SensitiveOK bool
 }
 
-var errNothingStaged = errors.New("nothing staged")
+// ErrNothingStaged is returned by CollectStagedDiff when the index is empty.
+var ErrNothingStaged = errors.New("nothing staged")
 
 // splitNUL splits `git ... -z` output into names.
 func splitNUL(out string) []string {
@@ -163,25 +170,25 @@ func splitNUL(out string) []string {
 	return names
 }
 
-// filesToStage lists the files `git add -A` would add or modify in the index:
+// FilesToStage lists the files `git add -A` would add or modify in the index:
 // untracked files not covered by .gitignore, plus modified tracked files.
 // Deletions are left out: removing a secret file from the repo is fine.
-func filesToStage() ([]string, error) {
-	untracked, err := git("ls-files", "-z", "--full-name", "--others", "--exclude-standard", ":/")
+func FilesToStage() ([]string, error) {
+	untracked, err := Run("ls-files", "-z", "--full-name", "--others", "--exclude-standard", ":/")
 	if err != nil {
 		return nil, err
 	}
-	modified, err := git("diff", "-z", "--name-only", "--diff-filter=d")
+	modified, err := Run("diff", "-z", "--name-only", "--diff-filter=d")
 	if err != nil {
 		return nil, err
 	}
 	return append(splitNUL(untracked), splitNUL(modified)...), nil
 }
 
-// unstage removes files (repo-root relative) from the index, keeping the
+// Unstage removes files (repo-root relative) from the index, keeping the
 // working-tree copies. Works on a branch with no commits yet, too.
-func unstage(files []string) error {
-	_, err := git(append([]string{"reset", "-q", "--"}, topPathspecs(files)...)...)
+func Unstage(files []string) error {
+	_, err := Run(append([]string{"reset", "-q", "--"}, topPathspecs(files)...)...)
 	return err
 }
 
@@ -196,9 +203,9 @@ func topPathspecs(files []string) []string {
 	return specs
 }
 
-// unstagedChanges lists modified/untracked files as `git status --short` lines.
-func unstagedChanges() ([]string, error) {
-	out, err := git("-c", "core.quotepath=false", "status", "--porcelain", "--untracked-files=all")
+// UnstagedChanges lists modified/untracked files as `git status --short` lines.
+func UnstagedChanges() ([]string, error) {
+	out, err := Run("-c", "core.quotepath=false", "status", "--porcelain", "--untracked-files=all")
 	if err != nil {
 		return nil, err
 	}
@@ -214,13 +221,13 @@ func unstagedChanges() ([]string, error) {
 // maxDiffBytes caps what we send so a huge refactor doesn't blow up cost.
 const maxDiffBytes = 120_000
 
-// collectStagedDiff gathers the staged diff. If onlyExts is non-empty, only
+// CollectStagedDiff gathers the staged diff. If onlyExts is non-empty, only
 // files with those extensions have their diff sent; the rest are listed as skipped.
-func collectStagedDiff(extraIgnore, extraSensitive, onlyExts []string) (*StagedDiff, error) {
-	if _, err := git("rev-parse", "--is-inside-work-tree"); err != nil {
+func CollectStagedDiff(extraIgnore, extraSensitive, onlyExts []string) (*StagedDiff, error) {
+	if _, err := Run("rev-parse", "--is-inside-work-tree"); err != nil {
 		return nil, errors.New("not inside a git repository")
 	}
-	names, err := git("-c", "core.quotepath=false", "diff", "--staged", "--name-only")
+	names, err := Run("-c", "core.quotepath=false", "diff", "--staged", "--name-only")
 	if err != nil {
 		return nil, err
 	}
@@ -243,7 +250,7 @@ func collectStagedDiff(extraIgnore, extraSensitive, onlyExts []string) (*StagedD
 		}
 	}
 	if len(sd.Included) == 0 && len(sd.Skipped) == 0 {
-		return nil, errNothingStaged
+		return nil, ErrNothingStaged
 	}
 	if len(sd.Included) == 0 {
 		return sd, nil
@@ -252,7 +259,7 @@ func collectStagedDiff(extraIgnore, extraSensitive, onlyExts []string) (*StagedD
 	args := []string{"-c", "core.quotepath=false", "diff", "--staged",
 		"--no-color", "--no-ext-diff", "--unified=3", "--"}
 	args = append(args, topPathspecs(sd.Included)...)
-	diff, err := git(args...)
+	diff, err := Run(args...)
 	if err != nil {
 		return nil, err
 	}

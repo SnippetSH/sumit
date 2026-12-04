@@ -1,4 +1,4 @@
-package main
+package ai
 
 import (
 	"bytes"
@@ -9,14 +9,16 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"sumit/internal/git"
 )
 
 // Claude CLI and Codex CLI: sumit runs the installed CLI once per message,
 // with the prompt on stdin, and reads its answer. The CLI signs in with its
 // own login (subscription or key), so sumit keeps no key for them.
 
-func generateCLI(ctx context.Context, p *Provider, cfg *Config, sd *StagedDiff, style msgStyle, userContext string) (string, error) {
-	path := p.cliPath()
+func generateCLI(ctx context.Context, p *Provider, cfg *Config, sd *git.StagedDiff, style Style, userContext string) (string, error) {
+	path := p.CLIPath()
 	if path == "" {
 		return "", fmt.Errorf("%s (`%s`) was not found on PATH: %s", p.Label, p.CLI, p.InstallHint)
 	}
@@ -40,10 +42,10 @@ func generateCLI(ctx context.Context, p *Provider, cfg *Config, sd *StagedDiff, 
 		if err := os.WriteFile(sysFile, []byte(systemPromptFor(style)), 0o600); err != nil {
 			return "", err
 		}
-		args = claudeCLIArgs(sysFile, cfg.model(), cfg.effort())
+		args = claudeCLIArgs(sysFile, cfg.Model(), cfg.EffortLevel())
 	case "codex-cli":
 		outFile = filepath.Join(dir, "message.txt")
-		args = codexCLIArgs(outFile, cfg.model(), cfg.effort())
+		args = codexCLIArgs(outFile, cfg.Model(), cfg.EffortLevel())
 		// Codex has no system prompt option for exec: put it first.
 		prompt = "<instructions>\n" + systemPromptFor(style) + "\n</instructions>\n\n" +
 			prompt + "\nAnswer with the message only. Do not run commands or read files: the diff above is all you need."

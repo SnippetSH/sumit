@@ -1,7 +1,8 @@
-package main
+package ai
 
 import "os/exec"
 
+// Provider is one way to reach a model: an API, or an installed AI CLI.
 type Provider struct {
 	ID           string
 	Label        string
@@ -21,17 +22,19 @@ type Provider struct {
 	InstallHint string
 }
 
-func (p *Provider) isCLI() bool { return p.CLI != "" }
+// IsCLI reports whether sumit runs a local CLI for this provider.
+func (p *Provider) IsCLI() bool { return p.CLI != "" }
 
-func (p *Provider) menuLabel() string {
+// MenuText is the provider's line in the `sumit key` menu.
+func (p *Provider) MenuText() string {
 	if p.MenuLabel != "" {
 		return p.MenuLabel
 	}
 	return p.Label
 }
 
-// The first entry is the default.
-var providers = []Provider{
+// Providers lists every provider. The first entry is the default.
+var Providers = []Provider{
 	{
 		ID:           "claude",
 		Label:        "Claude (Anthropic)",
@@ -78,24 +81,24 @@ var providers = []Provider{
 }
 
 func findProvider(id string) *Provider {
-	for i := range providers {
-		if providers[i].ID == id {
-			return &providers[i]
+	for i := range Providers {
+		if Providers[i].ID == id {
+			return &Providers[i]
 		}
 	}
 	return nil
 }
 
-// lookPath finds a command on PATH; a variable so tests can fake it.
-var lookPath = exec.LookPath
+// LookPath finds a command on PATH; a variable so tests can fake it.
+var LookPath = exec.LookPath
 
-// cliPath returns the full path of the provider's CLI, or "" when it is not
+// CLIPath returns the full path of the provider's CLI, or "" when it is not
 // installed (or the provider is not a CLI).
-func (p *Provider) cliPath() string {
-	if !p.isCLI() {
+func (p *Provider) CLIPath() string {
+	if !p.IsCLI() {
 		return ""
 	}
-	path, err := lookPath(p.CLI)
+	path, err := LookPath(p.CLI)
 	if err != nil {
 		return ""
 	}

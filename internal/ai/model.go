@@ -1,4 +1,4 @@
-package main
+package ai
 
 import (
 	"fmt"
@@ -6,6 +6,7 @@ import (
 	"strings"
 )
 
+// ModelInfo is one supported model.
 type ModelInfo struct {
 	ID      string
 	Name    string // family / codename used in short names: "opus", "astra"
@@ -63,7 +64,7 @@ func isSupportedModel(provider, id string) bool {
 	return false
 }
 
-// resolveModel turns input into a supported model ID for the provider.
+// ResolveModel turns input into a supported model ID for the provider.
 // The model is picked by name only (case-insensitive):
 //
 //	claude: opus, fable, sonnet, haiku
@@ -74,7 +75,7 @@ func isSupportedModel(provider, id string) bool {
 // A vendor word ("claude", "gpt") is allowed, so full IDs work too.
 // Just "claude" means sonnet; just "gpt" means sol.
 // OpenRouter IDs pass through unchanged.
-func resolveModel(provider, input string) (id, warning string, err error) {
+func ResolveModel(provider, input string) (id, warning string, err error) {
 	provider = modelCatalog(provider)
 	s := strings.ToLower(strings.TrimSpace(input))
 	if s == "" {
@@ -118,7 +119,9 @@ func resolveModel(provider, input string) (id, warning string, err error) {
 	return "", "", unsupportedErr(provider, input)
 }
 
-func supportedNames(provider string) string {
+// SupportedNames lists the model names the provider takes, comma-separated
+// ("" for providers that take any model ID).
+func SupportedNames(provider string) string {
 	provider = modelCatalog(provider)
 	var names []string
 	for _, m := range supportedModels[provider] {
@@ -128,5 +131,5 @@ func supportedNames(provider string) string {
 }
 
 func unsupportedErr(provider, input string) error {
-	return fmt.Errorf("%q is not a supported model; use one of: %s", input, supportedNames(provider))
+	return fmt.Errorf("%q is not a supported model; use one of: %s", input, SupportedNames(provider))
 }

@@ -232,7 +232,7 @@ If [Claude Code](https://claude.com/claude-code) (`claude`) or [Codex](https://g
 }
 ```
 
-`ignore` and `sensitive` add to the built-in lists in [diff.go](diff.go). A pattern ending in `/` excludes that directory anywhere in the tree; a pattern containing `/` matches the full path; anything else matches the file name.
+`ignore` and `sensitive` add to the built-in lists in [internal/git/diff.go](internal/git/diff.go). A pattern ending in `/` excludes that directory anywhere in the tree; a pattern containing `/` matches the full path; anything else matches the file name.
 
 With Claude, the system prompt and diff are sent with prompt caching, so pressing `r` (regenerate) within 5 minutes reads them from cache at a fraction of the normal input price (1/20 on Sonnet 5.5 and Opus 5.5). The first request costs about 25% more on input to write the cache, so it pays off once you regenerate at least once. Very small diffs fall under the model's minimum cacheable size and are just sent normally. `sumit -v` shows `cache write` / `cache read` token counts so you can see it working.
 

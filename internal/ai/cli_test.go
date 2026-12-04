@@ -1,4 +1,4 @@
-package main
+package ai
 
 import (
 	"context"
@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"sumit/internal/git"
 )
 
 // When SUMIT_FAKE_CLI is set, the test binary plays the Claude or Codex CLI:
@@ -60,19 +62,19 @@ func fakeLookPath(t *testing.T, found ...string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old := lookPath
-	lookPath = func(name string) (string, error) {
+	old := LookPath
+	LookPath = func(name string) (string, error) {
 		if slices.Contains(found, name) {
 			return self, nil
 		}
 		return "", os.ErrNotExist
 	}
-	t.Cleanup(func() { lookPath = old })
+	t.Cleanup(func() { LookPath = old })
 }
 
 func TestGenerateCLI(t *testing.T) {
-	sd := &StagedDiff{Included: []string{"a.go"}, Diff: "+x"}
-	style := msgStyle{mode: modeSimple}
+	sd := &git.StagedDiff{Included: []string{"a.go"}, Diff: "+x"}
+	style := Style{mode: ModeSimple}
 	cases := []struct{ provider, fake, want string }{
 		{"claude-cli", "claude", "upd: fake claude message"},
 		{"codex-cli", "codex", "fix: fake codex message"},
@@ -82,7 +84,7 @@ func TestGenerateCLI(t *testing.T) {
 			fakeLookPath(t, "claude", "codex")
 			t.Setenv("SUMIT_FAKE_CLI", c.fake)
 			cfg := &Config{Provider: c.provider, Models: map[string]string{}}
-			got, err := generateMessage(context.Background(), cfg, sd, style, "")
+			got, err := GenerateMessage(context.Background(), cfg, sd, style, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -97,33 +99,23 @@ func TestGenerateCLIFailure(t *testing.T) {
 	fakeLookPath(t, "claude")
 	t.Setenv("SUMIT_FAKE_CLI", "fail")
 	cfg := &Config{Provider: "claude-cli", Models: map[string]string{}}
-	_, err := generateMessage(context.Background(), cfg, &StagedDiff{Diff: "+x"}, msgStyle{mode: modeSimple}, "")
+	_, err := GenerateMessage(context.Background(), cfg, &git.StagedDiff{Diff: "+x"}, Style{mode: ModeSimple}, "")
 	if err == nil || !strings.Contains(err.Error(), "Not logged in") {
 		t.Fatalf("want the CLI's error, got %v", err)
 	}
 }
 
-func TestEnsureAPIKeyCLI(t *testing.T) {
-	fakeLookPath(t, "claude")
-	if err := ensureAPIKey(&Config{Provider: "claude-cli"}); err != nil {
-		t.Errorf("detected CLI needs no key, got %v", err)
-	}
-	if err := ensureAPIKey(&Config{Provider: "codex-cli"}); err == nil || !strings.Contains(err.Error(), "not found") {
-		t.Errorf("missing CLI should say so, got %v", err)
-	}
-}
-
 func TestCLIModels(t *testing.T) {
-	id, _, err := resolveModel("claude-cli", "opus")
+	id, _, err := ResolveModel("claude-cli", "opus")
 	if err != nil || id != "claude-opus-5-5" {
 		t.Errorf("claude-cli opus = %q, %v", id, err)
 	}
-	if id, _, _ := resolveModel("codex-cli", "gpt-6.2-sol"); id != "gpt-6.2-sol" {
+	if id, _, _ := ResolveModel("codex-cli", "gpt-6.2-sol"); id != "gpt-6.2-sol" {
 		t.Errorf("codex-cli takes any model, got %q", id)
 	}
 	cfg := &Config{Provider: "claude-cli", Models: map[string]string{}}
-	if cfg.model() != "" || cfg.modelLabel() != "CLI default" {
-		t.Errorf("unset CLI model = %q / %q", cfg.model(), cfg.modelLabel())
+	if cfg.Model() != "" || cfg.ModelLabel() != "CLI default" {
+		t.Errorf("unset CLI model = %q / %q", cfg.Model(), cfg.ModelLabel())
 	}
 	if got := codexCLIArgs(filepath.Join("x", "out"), "", "max"); !slices.Contains(got, "model_reasoning_effort=xhigh") || slices.Contains(got, "--model") {
 		t.Errorf("codex args: %v", got)

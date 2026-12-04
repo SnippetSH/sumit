@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"errors"
@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"sumit/internal/ai"
 )
 
 // `sumit install` copies the running binary into a per-user bin folder and
@@ -84,7 +86,7 @@ func runUninstall() error {
 	if err := removeFromPath(dir); err != nil {
 		return err
 	}
-	if p, err := configPath(); err == nil {
+	if p, err := ai.ConfigPath(); err == nil {
 		if _, err := os.Stat(p); err == nil {
 			fmt.Fprintf(os.Stderr, "Your settings and API keys are kept in %s; delete it to remove them too.\n", p)
 		}
