@@ -50,7 +50,7 @@ Expand-Archive sumit.zip -DestinationPath .
 | Windows | `%LOCALAPPDATA%\Programs\sumit\sumit.exe` | Added to your user `PATH` |
 | macOS / Linux | `~/.local/bin/sumit` | If missing, one line is added to `~/.zshrc`, `~/.bashrc` (`~/.bash_profile` on macOS) or fish's `config.fish` |
 
-Open a new terminal afterwards. Running a newer version's `sumit install` updates the copy. `sumit uninstall` removes the copy and the `PATH` entry (your settings file is kept). The downloaded archive and folder can be deleted after installing.
+Open a new terminal afterwards. Running a newer version's `sumit install` updates the copy. `sumit uninstall` removes the copy and the `PATH` entry (your settings file and saved API keys are kept; `sumit key delete` removes the keys). The downloaded archive and folder can be deleted after installing.
 
 **macOS warning:** the binary is not signed by Apple. Downloading with `curl` as above avoids any warning. If you downloaded the archive with a browser and opened it in Finder, macOS may block `sumit` as from an "unidentified developer"; clear the quarantine flag once:
 
@@ -103,7 +103,7 @@ Files like `.env`, `.env.local`, `*.pem`, `*.key`, `id_rsa`, `credentials.json`,
 
 Add your own patterns with `sensitive` in the config.
 
-On first run (or whenever the selected provider has no key, or its CLI is missing) it runs the `sumit key` flow below. Settings are saved to `%APPDATA%\sumit\config.json` (`~/.config/sumit/config.json` on Linux, `~/Library/Application Support/sumit/config.json` on macOS).
+On first run (or whenever the selected provider has no key, or its CLI is missing) it runs the `sumit key` flow below. Settings are saved to `%APPDATA%\sumit\config.json` (`~/.config/sumit/config.json` on Linux, `~/Library/Application Support/sumit/config.json` on macOS). API keys are not in that file: see [Where keys are kept](#where-keys-are-kept).
 
 | Command | What it does |
 |---|---|
@@ -117,6 +117,7 @@ On first run (or whenever the selected provider has no key, or its CLI is missin
 | `sumit --no-body` | Header only for this run, even when `sumit body on` is saved |
 | `sumit -c "text"` / `--context` | Give the AI context the diff can't show: why, what it's for, an issue number. Works in every mode. Not saved |
 | `sumit key` | Choose a provider and set its API key (see below) |
+| `sumit key delete` | Delete the saved API keys (asks first) |
 | `sumit model` | Show the current provider and model |
 | `sumit model <name>` | Change the model for the current provider |
 | `sumit effort` | Show the current effort |
@@ -183,6 +184,15 @@ ChatGPT (OpenAI) API key (sk-...):
 - Keys are checked by prefix: `sk-ant-` (Claude), `sk-` (OpenAI), `sk-or-` (OpenRouter).
 - `(detected)` (bold green in a color terminal) marks a CLI found on your `PATH`. See [Using an installed CLI](#using-an-installed-cli).
 
+### Where keys are kept
+
+API keys are saved in your OS credential store, under the name `sumit`: Credential Manager on Windows, Keychain on macOS, the Secret Service (GNOME Keyring, KWallet) on Linux. They are not written to the config file, so that file is safe to back up or share. Programs running under your own account can still read the store, as with any saved login.
+
+- **No credential store** (a server, WSL, a container): the key is kept in the config file as plain text instead, and `sumit key` says so. Run `sumit key` again where a store is available and the keys move there.
+- **Upgrading**: keys that an older sumit wrote to the config file are moved into the store the first time you run this version.
+- **`SUMIT_API_KEY`**: when this environment variable is set, it is used as the key for the current provider instead of the saved one. Useful in CI.
+- **Removing keys**: `sumit key delete` deletes every saved key. Run it before `sumit uninstall` if you want nothing left behind.
+
 | Provider | Supported models (first is default) |
 |---|---|
 | Claude | `claude-sonnet-5-5`, `claude-opus-5-5`, `claude-fable-5-2`, `claude-haiku-5-5` |
@@ -222,7 +232,6 @@ If [Claude Code](https://claude.com/claude-code) (`claude`) or [Codex](https://g
 ```json
 {
   "provider": "claude",
-  "keys": { "claude": "sk-ant-...", "openai": "sk-..." },
   "models": { "claude": "claude-opus-5-5", "openai": "gpt-6.1-terra" },
   "effort": "low",
   "mode": "conventional",
@@ -231,6 +240,8 @@ If [Claude Code](https://claude.com/claude-code) (`claude`) or [Codex](https://g
   "sensitive": ["secrets/", "*.secret"]
 }
 ```
+
+API keys are not part of this file (see [Where keys are kept](#where-keys-are-kept)); only where there is no OS credential store does it also hold `"keys"` and `"key_store": "file"`.
 
 `ignore` and `sensitive` add to the built-in lists in [internal/git/diff.go](internal/git/diff.go). A pattern ending in `/` excludes that directory anywhere in the tree; a pattern containing `/` matches the full path; anything else matches the file name.
 

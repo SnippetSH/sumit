@@ -43,6 +43,7 @@ Long forms: --yes, --print, --verbose, --ext, --mode, --body, --context, --help.
 Options can go anywhere, e.g. sumit -e go -v or sumit -v -e go.
   sumit key        choose a provider (Claude / OpenAI / OpenRouter API, or an
                    installed Claude / Codex CLI) and set its key
+  sumit key delete delete the saved API keys
   sumit model      show the current provider and model
   sumit model M    set the model for the current provider
                    by name: opus / fable / sonnet / haiku (Claude, Claude CLI),
@@ -61,7 +62,9 @@ Options can go anywhere, e.g. sumit -e go -v or sumit -v -e go.
   sumit version    show the sumit version (also --version)
   sumit --location show where the sumit you are running is installed
 
-Settings are saved and used for later runs.
+Settings are saved and used for later runs. API keys are kept in the OS
+credential store (Credential Manager, Keychain, Secret Service), or in the
+config file where there is none. SUMIT_API_KEY overrides the saved key.
 `
 
 // options holds the parsed command line: flags plus the subcommand words.
@@ -278,6 +281,9 @@ func run(o *options) error {
 func runCommand(cfg *ai.Config, args []string) error {
 	switch args[0] {
 	case "key":
+		if len(args) == 2 && (args[1] == "delete" || args[1] == "rm") {
+			return deleteKeys(cfg)
+		}
 		if len(args) > 1 {
 			return errors.New("`sumit key` takes no arguments (keys on the command line end up in shell history); run `sumit key` and paste the key at the prompt")
 		}

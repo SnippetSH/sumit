@@ -86,10 +86,23 @@ func runUninstall() error {
 	if err := removeFromPath(dir); err != nil {
 		return err
 	}
+	// Say what is left behind, and where.
+	keysInStore := false
+	what := "settings are"
+	if cfg, err := ai.LoadConfig(); err == nil && len(cfg.SavedKeyProviders()) > 0 {
+		if cfg.KeysInFile() {
+			what = "settings and API keys are"
+		} else {
+			keysInStore = true
+		}
+	}
 	if p, err := ai.ConfigPath(); err == nil {
 		if _, err := os.Stat(p); err == nil {
-			fmt.Fprintf(os.Stderr, "Your settings and API keys are kept in %s; delete it to remove them too.\n", p)
+			fmt.Fprintf(os.Stderr, "Your %s kept in %s; delete it to remove them too.\n", what, p)
 		}
+	}
+	if keysInStore {
+		fmt.Fprintln(os.Stderr, "Your API keys are still in the OS credential store (under \"sumit\"); `sumit key delete` removes them.")
 	}
 	return nil
 }

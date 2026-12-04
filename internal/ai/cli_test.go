@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/zalando/go-keyring"
+
 	"sumit/internal/git"
 )
 
@@ -19,6 +21,7 @@ func TestMain(m *testing.M) {
 	if mode := os.Getenv("SUMIT_FAKE_CLI"); mode != "" {
 		os.Exit(fakeCLI(mode))
 	}
+	keyring.MockInit() // no test may touch the real OS credential store
 	os.Exit(m.Run())
 }
 

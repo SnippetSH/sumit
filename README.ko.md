@@ -52,7 +52,7 @@ Expand-Archive sumit.zip -DestinationPath .
 | Windows | `%LOCALAPPDATA%\Programs\sumit\sumit.exe` | 사용자 `PATH`에 추가 |
 | macOS / Linux | `~/.local/bin/sumit` | 없으면 `~/.zshrc`, `~/.bashrc`(macOS는 `~/.bash_profile`) 또는 fish의 `config.fish`에 한 줄 추가 |
 
-설치한 뒤에는 터미널을 새로 여세요. 새 버전의 `sumit install`을 실행하면 복사본이 업데이트됩니다. `sumit uninstall`은 복사본과 `PATH` 항목을 지웁니다(설정 파일은 남겨 둡니다). 내려받은 압축 파일과 폴더는 설치 후 지워도 됩니다.
+설치한 뒤에는 터미널을 새로 여세요. 새 버전의 `sumit install`을 실행하면 복사본이 업데이트됩니다. `sumit uninstall`은 복사본과 `PATH` 항목을 지웁니다(설정 파일과 저장된 API 키는 남겨 둡니다. 키는 `sumit key delete`로 지웁니다). 내려받은 압축 파일과 폴더는 설치 후 지워도 됩니다.
 
 **macOS 주의:** 위처럼 `curl`로 내려받으면 Apple 서명 경고가 뜨지 않지만, 브라우저로 내려받아 Finder에서 열 경우 macOS가 "확인되지 않은 개발자"의 앱으로 `sumit`을 막을 수 있습니다. 이때는 아래 명령어로 격리 플래그를 한 번 지우세요:
 
@@ -107,7 +107,7 @@ Run `git add -A` and generate a commit message? [Y/n]:
 ---
 ### 옵션
 
-처음 실행할 때(또는 선택한 제공자의 키가 없거나 CLI가 없을 때)는 아래의 `sumit key` 과정을 실행합니다. 설정은 `%APPDATA%\sumit\config.json`(Linux는 `~/.config/sumit/config.json`, macOS는 `~/Library/Application Support/sumit/config.json`)에 저장됩니다.
+처음 실행할 때(또는 선택한 제공자의 키가 없거나 CLI가 없을 때)는 아래의 `sumit key` 과정을 실행합니다. 설정은 `%APPDATA%\sumit\config.json`(Linux는 `~/.config/sumit/config.json`, macOS는 `~/Library/Application Support/sumit/config.json`)에 저장됩니다. API 키는 이 파일에 들어가지 않습니다. [키 보관 위치](#키-보관-위치)를 참고하세요.
 
 | 명령 | 하는 일 |
 |---|---|
@@ -121,6 +121,7 @@ Run `git add -A` and generate a commit message? [Y/n]:
 | `sumit --no-body` | `sumit body on`이 저장돼 있어도 이번에는 헤더만 |
 | `sumit -c "text"` / `--context` | diff로는 알 수 없는 맥락(이유, 용도, 이슈 번호)을 AI에 전달. 모든 모드에서 동작. 저장되지 않음 |
 | `sumit key` | 제공자를 고르고 API 키 설정 (아래 참고) |
+| `sumit key delete` | 저장된 API 키 삭제 (먼저 물어봄) |
 | `sumit model` | 현재 제공자와 모델 표시 |
 | `sumit model <이름>` | 현재 제공자의 모델 변경 |
 | `sumit effort` | 현재 effort 표시 |
@@ -189,6 +190,15 @@ ChatGPT (OpenAI) API key (sk-...):
 - 키는 접두사로 확인합니다: `sk-ant-`(Claude), `sk-`(OpenAI), `sk-or-`(OpenRouter).
 - `(detected)`는 `PATH`에서 찾은 CLI를 표시합니다. [설치된 CLI 사용하기](#설치된-cli-사용하기)를 참고하세요.
 
+### 키 보관 위치
+
+API 키는 OS 자격 증명 저장소에 `sumit`이라는 이름으로 저장됩니다. Windows는 자격 증명 관리자, macOS는 키체인, Linux는 Secret Service(GNOME Keyring, KWallet)입니다. 설정 파일에는 쓰지 않으므로 그 파일은 백업하거나 공유해도 안전합니다. 다만 저장된 다른 로그인 정보와 마찬가지로, 같은 계정으로 실행되는 프로그램은 저장소를 읽을 수 있습니다.
+
+- **자격 증명 저장소가 없는 환경**(서버, WSL, 컨테이너): 키를 설정 파일에 평문으로 저장하고, `sumit key`가 그 사실을 알려 줍니다. 저장소를 쓸 수 있는 곳에서 `sumit key`를 다시 실행하면 키가 저장소로 옮겨집니다.
+- **업그레이드**: 이전 버전이 설정 파일에 써 둔 키는 이 버전을 처음 실행할 때 저장소로 옮겨집니다.
+- **`SUMIT_API_KEY`**: 이 환경 변수가 있으면 저장된 키 대신 현재 제공자의 키로 씁니다. CI에서 유용합니다.
+- **키 지우기**: `sumit key delete`는 저장된 키를 모두 지웁니다. 아무것도 남기고 싶지 않다면 `sumit uninstall` 전에 실행하세요.
+
 | 제공자 | 지원 모델 (첫 번째가 기본값) |
 |---|---|
 | Claude | `claude-sonnet-5-5`, `claude-opus-5-5`, `claude-fable-5-2`, `claude-haiku-5-5` |
@@ -228,7 +238,6 @@ warning: opus 4.8 is not supported; saved as claude-opus-5-5 (version 5.5)
 ```json
 {
   "provider": "claude",
-  "keys": { "claude": "sk-ant-...", "openai": "sk-..." },
   "models": { "claude": "claude-opus-5-5", "openai": "gpt-6.1-terra" },
   "effort": "low",
   "mode": "conventional",
@@ -237,6 +246,8 @@ warning: opus 4.8 is not supported; saved as claude-opus-5-5 (version 5.5)
   "sensitive": ["secrets/", "*.secret"]
 }
 ```
+
+API 키는 이 파일에 들어가지 않습니다([키 보관 위치](#키-보관-위치) 참고). OS 자격 증명 저장소가 없는 환경에서만 `"keys"`와 `"key_store": "file"`이 함께 저장됩니다.
 
 `ignore`와 `sensitive`는 [internal/git/diff.go](internal/git/diff.go)의 기본 목록에 더해집니다. `/`로 끝나는 패턴은 트리 어디에 있든 그 디렉터리를 제외하고, `/`가 들어 있는 패턴은 전체 경로와 비교하며, 나머지는 파일 이름과 비교합니다.
 

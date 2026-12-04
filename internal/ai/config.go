@@ -35,7 +35,6 @@ func ResolveEffort(input string) (string, error) {
 // Config is what sumit saves between runs.
 type Config struct {
 	Provider string            `json:"provider,omitempty"` // claude (default), openai, openrouter, claude-cli, codex-cli
-	Keys     map[string]string `json:"keys,omitempty"`     // provider -> API key
 	Models   map[string]string `json:"models,omitempty"`   // provider -> model
 	Effort   string            `json:"effort,omitempty"`
 	Mode     string            `json:"mode,omitempty"` // simple (default) or conventional
@@ -46,9 +45,17 @@ type Config struct {
 	// Extra glob patterns for secret-looking files, on top of the built-in list.
 	Sensitive []string `json:"sensitive,omitempty"`
 
+	// Keys holds API keys (provider -> key) only where the OS credential
+	// store cannot be used; KeyStore is then "file". Otherwise the keys are
+	// in that store and both are empty. See keystore.go.
+	Keys     map[string]string `json:"keys,omitempty"`
+	KeyStore string            `json:"key_store,omitempty"`
+
 	// Old single-provider fields, migrated into Keys/Models on load.
 	LegacyAPIKey string `json:"api_key,omitempty"`
 	LegacyModel  string `json:"model,omitempty"`
+
+	keyCache map[string]string // keys already looked up in this run
 }
 
 // ActiveProvider is the provider in use: the saved one, or the default.
@@ -58,9 +65,6 @@ func (c *Config) ActiveProvider() *Provider {
 	}
 	return &Providers[0]
 }
-
-// APIKey is the saved key of the active provider ("" when none).
-func (c *Config) APIKey() string { return c.Keys[c.ActiveProvider().ID] }
 
 // Model returns the saved model for the active provider, falling back to the
 // provider default when none is saved or the saved one is no longer supported.
@@ -148,6 +152,24 @@ func LoadConfig() (*Config, error) {
 			cfg.Models["claude"] = cfg.LegacyModel
 		}
 		cfg.LegacyModel = ""
+	}
+	for id, key := range cfg.Keys {
+		if strings.TrimSpace(key) == "" {
+			delete(cfg.Keys, id)
+		}
+	}
+	// Keys written to the file by an older sumit: move them into the OS
+	// credential store, once. If the store can't be used they stay in the
+	// file, and KeyStore keeps later runs from trying again.
+	if len(cfg.Keys) > 0 && cfg.KeyStore != keyStoreFile {
+		moveErr := cfg.moveKeysToStore()
+		saveErr := SaveConfig(cfg)
+		switch {
+		case moveErr != nil:
+			fmt.Fprintf(os.Stderr, "Note: your API keys stay in %s as plain text; the OS credential store could not be used (%v).\n", p, moveErr)
+		case saveErr == nil:
+			fmt.Fprintf(os.Stderr, "Moved your API keys out of %s into the OS credential store.\n", p)
+		}
 	}
 	return cfg, nil
 }

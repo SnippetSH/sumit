@@ -31,7 +31,7 @@ func chooseProvider(cfg *ai.Config) (*ai.Provider, error) {
 		if p.ID == current.ID {
 			mark += "  (current)"
 		}
-		if cfg.Keys[p.ID] != "" {
+		if !p.IsCLI() && cfg.SavedKey(p.ID) != "" {
 			mark += "  [key saved]"
 		}
 		fmt.Fprintf(os.Stderr, "  %d. %s%s\n", i+1, p.MenuText(), mark)
@@ -66,7 +66,7 @@ func setupKey(cfg *ai.Config) error {
 	if p.IsCLI() {
 		return useCLI(cfg, p)
 	}
-	old := cfg.Keys[p.ID]
+	old := cfg.SavedKey(p.ID)
 	fmt.Fprintf(os.Stderr, "\nGet your %s API key at %s\n", p.Label, p.KeyURL)
 	if old != "" {
 		fmt.Fprintf(os.Stderr, "Current key: %s\n", maskKey(old))
@@ -87,12 +87,54 @@ func setupKey(cfg *ai.Config) error {
 	case !strings.HasPrefix(key, p.KeyPrefix):
 		return fmt.Errorf("that doesn't look like an API key for %s (expected it to start with %s)", p.Label, p.KeyPrefix)
 	}
-	cfg.Keys[p.ID] = key
+	inFile, storeErr := cfg.SetKey(p.ID, key)
 	cfg.Provider = p.ID
 	if err := ai.SaveConfig(cfg); err != nil {
 		return fmt.Errorf("saving config: %w", err)
 	}
 	fmt.Fprintf(os.Stderr, "Using %s (model: %s). Saved.\n", p.Label, cfg.Model())
+	if inFile {
+		path, _ := ai.ConfigPath()
+		fmt.Fprintf(os.Stderr, "Note: the OS credential store could not be used (%v), so the key is kept as plain text in %s.\n", storeErr, path)
+	} else {
+		fmt.Fprintln(os.Stderr, "The key is kept in your OS credential store, not in the config file.")
+	}
+	return nil
+}
+
+// deleteKeys runs `sumit key delete`: it removes every saved API key, from
+// the OS credential store and the config file.
+func deleteKeys(cfg *ai.Config) error {
+	saved := cfg.SavedKeyProviders()
+	if len(saved) == 0 {
+		if err := ai.KeyStoreErr(); err != nil {
+			return fmt.Errorf("could not read the OS credential store: %w", err)
+		}
+		fmt.Fprintln(os.Stderr, "No saved API keys.")
+		return nil
+	}
+	labels := make([]string, len(saved))
+	for i, p := range saved {
+		labels[i] = p.Label
+	}
+	fmt.Fprintf(os.Stderr, "Delete the saved API key for %s? [y/N]: ", strings.Join(labels, ", "))
+	if ans, _ := readAnswer(); ans != "y" && !strings.EqualFold(ans, "yes") {
+		fmt.Fprintln(os.Stderr, "Cancelled.")
+		return nil
+	}
+	var failed error
+	for _, p := range saved {
+		if err := cfg.DeleteKey(p.ID); err != nil {
+			failed = fmt.Errorf("deleting the %s key: %w", p.Label, err)
+		}
+	}
+	if err := ai.SaveConfig(cfg); err != nil {
+		return fmt.Errorf("saving config: %w", err)
+	}
+	if failed != nil {
+		return failed
+	}
+	fmt.Fprintln(os.Stderr, "Deleted.")
 	return nil
 }
 
@@ -123,6 +165,10 @@ func ensureAPIKey(cfg *ai.Config) error {
 	if cfg.APIKey() != "" {
 		return nil
 	}
-	fmt.Fprintln(os.Stderr, "No API key saved yet.")
+	if err := ai.KeyStoreErr(); err != nil {
+		fmt.Fprintf(os.Stderr, "No API key found (the OS credential store could not be read: %v).\n", err)
+	} else {
+		fmt.Fprintln(os.Stderr, "No API key saved yet.")
+	}
 	return setupKey(cfg)
 }
